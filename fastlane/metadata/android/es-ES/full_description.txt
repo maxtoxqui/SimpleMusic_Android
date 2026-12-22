@@ -1,0 +1,11 @@
+Simple Music es un reproductor de música 100 % libre y de código abierto (GPLv3), creado para quienes valoran la calidad de audio, la privacidad y un diseño limpio. Parte de la suite Simple Open.
+
+Características principales:
+• Amplio soporte sin pérdida y de códecs mediante Media3 y FFmpeg (FLAC, ALAC, APE, WMA, Opus, WAV, MP3, AAC, OGG).
+• Insignias de calidad de audio que muestran códec, profundidad de bits y frecuencia de muestreo (p. ej., FLAC · 24-bit · 96 kHz).
+• ReplayGain integrado (por pista y por álbum) con procesamiento PCM flotante y limitador de picos.
+• Herramientas completas de reproducción: cola persistente, deslizar para añadir a la cola, temporizador de apagado, velocidad, tono y bucle A–B.
+• Escáner de biblioteca local inteligente con duración mínima configurable y listas blanca y negra de carpetas.
+• Diseño Material 3 expresivo con temas Sistema, Claro, Oscuro y Negro AMOLED puro (#000000).
+• Cambio instantáneo de idioma entre español e inglés dentro de la aplicación.
+• 100 % software libre y privado: sin anuncios, sin rastreadores y sin servicios propietarios.

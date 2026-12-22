@@ -1,0 +1,613 @@
+package com.simpleopen.music.ui.settings
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.simpleopen.music.BuildConfig
+import com.simpleopen.music.R
+import com.simpleopen.music.domain.model.AudioFocusPolicy
+import com.simpleopen.music.domain.model.ReplayGainMode
+import com.simpleopen.music.domain.model.ScanState
+import com.simpleopen.music.simpleopen.i18n.AppLanguage
+import com.simpleopen.music.simpleopen.i18n.LocaleManager
+import com.simpleopen.music.simpleopen.theme.ThemeMode
+import com.simpleopen.music.ui.components.rememberAudioPermissionRequester
+import kotlinx.coroutines.launch
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+
+private val MIN_DURATION_OPTIONS = listOf(0, 15, 30, 60)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val permissionDeniedMessage = stringResource(R.string.permission_audio_denied)
+
+    val requestScanWithPermission = rememberAudioPermissionRequester(
+        onPermissionGranted = { viewModel.rescanLibrary() },
+        onPermissionDenied = {
+            scope.launch { snackbarHostState.showSnackbar(permissionDeniedMessage) }
+        },
+    )
+
+    val whitelistFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.addWhitelistedFolder(uri.toString())
+        }
+    }
+
+    val blacklistFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.addBlacklistedFolder(uri.toString())
+        }
+    }
+
+    val activeLanguage = remember(prefs.languageTag) {
+        if (prefs.languageTag.isNotBlank()) {
+            AppLanguage.fromLanguageTag(prefs.languageTag)
+        } else {
+            LocaleManager.getCurrentLanguage()
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Section 1: Appearance & Language
+            item(key = "section_appearance") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.settings_section_appearance),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_language),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val languageOptions = listOf(
+                            AppLanguage.SYSTEM to R.string.settings_language_system,
+                            AppLanguage.ENGLISH to R.string.settings_language_english,
+                            AppLanguage.SPANISH to R.string.settings_language_spanish,
+                        )
+                        languageOptions.forEach { (lang, labelRes) ->
+                            FilterChip(
+                                selected = activeLanguage == lang,
+                                onClick = { viewModel.setLanguage(lang) },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    Text(
+                        text = stringResource(R.string.settings_theme),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val themeOptions = listOf(
+                            ThemeMode.SYSTEM to R.string.settings_theme_system,
+                            ThemeMode.LIGHT to R.string.settings_theme_light,
+                            ThemeMode.DARK to R.string.settings_theme_dark,
+                            ThemeMode.AMOLED to R.string.settings_theme_amoled,
+                        )
+                        themeOptions.forEach { (mode, labelRes) ->
+                            FilterChip(
+                                selected = prefs.themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Section 2: Library & Scanner
+            item(key = "section_library") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.settings_section_library),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_min_duration),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_min_duration_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        MIN_DURATION_OPTIONS.forEach { seconds ->
+                            val label = if (seconds == 0) {
+                                stringResource(R.string.settings_min_duration_off)
+                            } else {
+                                stringResource(R.string.settings_min_duration_seconds, seconds)
+                            }
+                            FilterChip(
+                                selected = prefs.minDurationSeconds == seconds,
+                                onClick = { viewModel.setMinDurationSeconds(seconds) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    FolderListBlock(
+                        title = stringResource(R.string.settings_whitelisted_folders),
+                        subtitle = stringResource(R.string.settings_whitelisted_folders_subtitle),
+                        folders = prefs.whitelistedFolders.toList().sorted(),
+                        onAddFolder = { whitelistFolderPicker.launch(null) },
+                        onRemoveFolder = viewModel::removeWhitelistedFolder,
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    FolderListBlock(
+                        title = stringResource(R.string.settings_blacklisted_folders),
+                        subtitle = stringResource(R.string.settings_blacklisted_folders_subtitle),
+                        folders = prefs.blacklistedFolders.toList().sorted(),
+                        onAddFolder = { blacklistFolderPicker.launch(null) },
+                        onRemoveFolder = viewModel::removeBlacklistedFolder,
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    Text(
+                        text = stringResource(R.string.settings_rescan_library),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_rescan_library_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    when (val state = scanState) {
+                        is ScanState.Scanning -> {
+                            val label = if (state.totalCount > 0) {
+                                stringResource(
+                                    R.string.scan_scanning_progress,
+                                    state.scannedCount,
+                                    state.totalCount,
+                                )
+                            } else {
+                                stringResource(R.string.scan_in_progress)
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (state.totalCount > 0) {
+                                LinearProgressIndicator(
+                                    progress = { state.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+
+                        is ScanState.Completed -> {
+                            Text(
+                                text = stringResource(R.string.scan_complete, state.tracksFound),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = requestScanWithPermission) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.scan_rescan_now))
+                            }
+                        }
+
+                        is ScanState.Error -> {
+                            Text(
+                                text = stringResource(R.string.scan_error, state.message),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = requestScanWithPermission) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.scan_rescan_now))
+                            }
+                        }
+
+                        ScanState.Idle -> {
+                            Button(onClick = requestScanWithPermission) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.scan_rescan_now))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 3: Audio & Playback
+            item(key = "section_audio") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.settings_section_audio),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_replaygain),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_replaygain_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val rgOptions = listOf(
+                            ReplayGainMode.OFF to R.string.settings_replaygain_off,
+                            ReplayGainMode.TRACK to R.string.settings_replaygain_track,
+                            ReplayGainMode.ALBUM to R.string.settings_replaygain_album,
+                        )
+                        rgOptions.forEach { (mode, labelRes) ->
+                            FilterChip(
+                                selected = prefs.replayGainMode == mode,
+                                onClick = { viewModel.setReplayGainMode(mode) },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    Text(
+                        text = stringResource(R.string.settings_audio_focus),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_audio_focus_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val focusOptions = listOf(
+                            AudioFocusPolicy.DUCK to R.string.settings_audio_focus_duck,
+                            AudioFocusPolicy.PAUSE to R.string.settings_audio_focus_pause,
+                        )
+                        focusOptions.forEach { (policy, labelRes) ->
+                            FilterChip(
+                                selected = prefs.audioFocusPolicy == policy,
+                                onClick = { viewModel.setAudioFocusPolicy(policy) },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_bt_auto_resume),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_bt_auto_resume_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = prefs.autoResumeOnBluetooth,
+                            onCheckedChange = viewModel::setAutoResumeOnBluetooth,
+                        )
+                    }
+                }
+            }
+
+            // Section 4: About
+            item(key = "section_about") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.settings_section_about),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.settings_about_version,
+                                BuildConfig.VERSION_NAME,
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings_about_license),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_about_foss_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item(key = "bottom_spacer") {
+                Spacer(modifier = Modifier.height(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun FolderListBlock(
+    title: String,
+    subtitle: String,
+    folders: List<String>,
+    onAddFolder: () -> Unit,
+    onRemoveFolder: (String) -> Unit,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+
+    if (folders.isEmpty()) {
+        Text(
+            text = stringResource(R.string.settings_no_folders),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            folders.forEach { folder ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = formatFolderDisplayPath(folder),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { onRemoveFolder(folder) },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.action_remove),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+    OutlinedButton(onClick = onAddFolder) {
+        Icon(
+            imageVector = Icons.Rounded.CreateNewFolder,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(stringResource(R.string.settings_add_folder))
+    }
+}
+
+private fun formatFolderDisplayPath(raw: String): String {
+    val decoded = runCatching {
+        URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
+    }.getOrDefault(raw)
+    val treeIdx = decoded.indexOf("/tree/")
+    if (treeIdx >= 0) {
+        val segment = decoded.substring(treeIdx + "/tree/".length).substringBefore('?')
+        val colonIdx = segment.indexOf(':')
+        if (colonIdx >= 0) {
+            val volume = segment.substring(0, colonIdx)
+            val relative = segment.substring(colonIdx + 1).trimStart('/')
+            return if (volume.equals("primary", ignoreCase = true)) {
+                if (relative.isEmpty()) "/" else "/$relative"
+            } else {
+                if (relative.isEmpty()) volume else "$volume/$relative"
+            }
+        }
+        return segment
+    }
+    return decoded
+}

@@ -1,0 +1,11 @@
+Simple Music is a 100% Free & Open Source (GPLv3) music player built for listeners who care about audio quality, privacy, and clean design. Part of the Simple Open suite.
+
+Key features:
+• Broad lossless & codec support powered by Media3 and FFmpeg (FLAC, ALAC, APE, WMA, Opus, WAV, MP3, AAC, OGG).
+• High-resolution audio quality badges showing codec, bit depth, and sample rate (e.g., FLAC · 24-bit · 96 kHz).
+• Built-in ReplayGain (Track & Album) with float PCM processing and peak limiting.
+• Full playback toolkit: persistent queue management, swipe-to-queue, sleep timer (presets, custom, or end of track), speed & pitch sliders, and A–B loop.
+• Smart local library scanner with minimum track duration filtering and folder whitelist/blacklist controls.
+• Expressive Material 3 design with System, Light, Dark, and pure #000000 AMOLED Black themes.
+• Instant in-app English and Spanish language switching.
+• 100% offline-friendly and FOSS: no ads, no analytics, no proprietary services.

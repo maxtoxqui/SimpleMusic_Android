@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean geometric beamed music note inside the safe zone (18..90) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,35 L73,29 L73,67 C73,72.52 68.52,77 63,77 C57.48,77 53,72.52 53,67 C53,61.48 57.48,57 63,57 C64.86,57 66.6,57.51 68.09,58.4 L68.09,38.8 L49.91,42.7 L49.91,71 C49.91,76.52 45.43,81 39.91,81 C34.39,81 29.91,76.52 29.91,71 C29.91,65.48 34.39,61 39.91,61 C41.77,61 43.51,61.51 45,62.4 Z" />
+</vector>

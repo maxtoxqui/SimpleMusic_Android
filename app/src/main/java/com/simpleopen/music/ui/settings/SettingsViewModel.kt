@@ -1,0 +1,102 @@
+package com.simpleopen.music.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.repository.LibraryRepository
+import com.simpleopen.music.domain.model.AppPreferences
+import com.simpleopen.music.domain.model.AudioFocusPolicy
+import com.simpleopen.music.domain.model.ReplayGainMode
+import com.simpleopen.music.domain.model.ScanState
+import com.simpleopen.music.simpleopen.i18n.AppLanguage
+import com.simpleopen.music.simpleopen.i18n.LocaleManager
+import com.simpleopen.music.simpleopen.theme.ThemeMode
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val preferencesRepository: PreferencesRepository,
+    private val libraryRepository: LibraryRepository,
+) : ViewModel() {
+
+    val preferences: StateFlow<AppPreferences> = preferencesRepository.preferences
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AppPreferences(),
+        )
+
+    val scanState: StateFlow<ScanState> = libraryRepository.scanProgress
+
+    fun setLanguage(language: AppLanguage) {
+        LocaleManager.applyLanguage(language)
+        viewModelScope.launch {
+            preferencesRepository.setLanguageTag(language.languageTag)
+        }
+    }
+
+    fun setThemeMode(themeMode: ThemeMode) {
+        viewModelScope.launch {
+            preferencesRepository.setThemeMode(themeMode)
+        }
+    }
+
+    fun setMinDurationSeconds(seconds: Int) {
+        viewModelScope.launch {
+            preferencesRepository.setMinDurationSeconds(seconds)
+        }
+    }
+
+    fun addWhitelistedFolder(folder: String) {
+        viewModelScope.launch {
+            preferencesRepository.addWhitelistedFolder(folder)
+        }
+    }
+
+    fun removeWhitelistedFolder(folder: String) {
+        viewModelScope.launch {
+            preferencesRepository.removeWhitelistedFolder(folder)
+        }
+    }
+
+    fun addBlacklistedFolder(folder: String) {
+        viewModelScope.launch {
+            preferencesRepository.addBlacklistedFolder(folder)
+        }
+    }
+
+    fun removeBlacklistedFolder(folder: String) {
+        viewModelScope.launch {
+            preferencesRepository.removeBlacklistedFolder(folder)
+        }
+    }
+
+    fun setReplayGainMode(mode: ReplayGainMode) {
+        viewModelScope.launch {
+            preferencesRepository.setReplayGainMode(mode)
+        }
+    }
+
+    fun setAudioFocusPolicy(policy: AudioFocusPolicy) {
+        viewModelScope.launch {
+            preferencesRepository.setAudioFocusPolicy(policy)
+        }
+    }
+
+    fun setAutoResumeOnBluetooth(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoResumeOnBluetooth(enabled)
+        }
+    }
+
+    fun rescanLibrary() {
+        viewModelScope.launch {
+            libraryRepository.triggerLocalScan()
+        }
+    }
+}

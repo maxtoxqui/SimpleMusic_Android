@@ -1,0 +1,397 @@
+package com.simpleopen.music.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.simpleopen.music.R
+import com.simpleopen.music.domain.model.Track
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackRow(
+    track: Track,
+    onClick: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onGoToAlbum: (() -> Unit)? = null,
+    onGoToArtist: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    isCurrentTrack: Boolean = false,
+    showArtwork: Boolean = true,
+    showTrackNumber: Boolean = false,
+    showAlbumInSubtitle: Boolean = true,
+    enableSwipeToQueue: Boolean = true,
+) {
+    val content = @Composable {
+        TrackRowContent(
+            track = track,
+            onClick = onClick,
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onToggleFavorite = onToggleFavorite,
+            onGoToAlbum = onGoToAlbum,
+            onGoToArtist = onGoToArtist,
+            isCurrentTrack = isCurrentTrack,
+            showArtwork = showArtwork,
+            showTrackNumber = showTrackNumber,
+            showAlbumInSubtitle = showAlbumInSubtitle,
+        )
+    }
+
+    if (!enableSwipeToQueue) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    onPlayNext()
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    onAddToQueue()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.25f },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val bgColor by animateColorAsState(
+                targetValue = when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
+                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.secondaryContainer
+                    SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.surface
+                },
+                label = "swipeBg",
+            )
+            val contentColor = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.onPrimaryContainer
+                SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.onSecondaryContainer
+                SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgColor)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> Arrangement.Start
+                    SwipeToDismissBoxValue.EndToStart -> Arrangement.End
+                    SwipeToDismissBoxValue.Settled -> Arrangement.Center
+                },
+            ) {
+                if (direction == SwipeToDismissBoxValue.StartToEnd) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = stringResource(R.string.action_play_next),
+                        tint = contentColor,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_play_next),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = contentColor,
+                    )
+                } else if (direction == SwipeToDismissBoxValue.EndToStart) {
+                    Text(
+                        text = stringResource(R.string.action_add_to_queue),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = contentColor,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = stringResource(R.string.action_add_to_queue),
+                        tint = contentColor,
+                    )
+                }
+            }
+        },
+        content = { content() },
+    )
+}
+
+@Composable
+private fun TrackRowContent(
+    track: Track,
+    onClick: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onGoToAlbum: (() -> Unit)?,
+    onGoToArtist: (() -> Unit)?,
+    isCurrentTrack: Boolean,
+    showArtwork: Boolean,
+    showTrackNumber: Boolean,
+    showAlbumInSubtitle: Boolean,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val displayTitle = track.title.ifBlank { stringResource(R.string.unknown_title) }
+    val displayArtist = track.artistName.ifBlank { stringResource(R.string.unknown_artist) }
+    val displayAlbum = track.albumTitle.ifBlank { stringResource(R.string.unknown_album) }
+    val subtitle = if (showAlbumInSubtitle) {
+        "$displayArtist · $displayAlbum"
+    } else {
+        displayArtist
+    }
+
+    val rowBackground = if (isCurrentTrack) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(rowBackground)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showArtwork) {
+            ArtworkImage(
+                artworkUri = track.artworkUri,
+                contentDescription = displayTitle,
+                shape = RoundedCornerShape(10.dp),
+                fallbackType = ArtworkFallbackType.TRACK,
+                iconSize = 22.dp,
+                modifier = Modifier.size(48.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+        } else if (showTrackNumber) {
+            Box(
+                modifier = Modifier.width(34.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isCurrentTrack) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = stringResource(R.string.player_now_playing),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Text(
+                        text = track.trackNumber?.takeIf { it > 0 }?.toString() ?: "–",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isCurrentTrack && showArtwork) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = stringResource(R.string.player_now_playing),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    text = displayTitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isCurrentTrack) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isCurrentTrack) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                Text(
+                    text = formatDuration(track.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AudioQualityBadge(
+                    audioQuality = track.audioQuality,
+                    compact = true,
+                )
+            }
+        }
+
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.action_more_options),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_play_next)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onPlayNext()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_add_to_queue)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onAddToQueue()
+                    },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (track.isFavorite) {
+                                    R.string.action_unfavorite
+                                } else {
+                                    R.string.action_favorite
+                                },
+                            ),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (track.isFavorite) {
+                                Icons.Rounded.Favorite
+                            } else {
+                                Icons.Rounded.FavoriteBorder
+                            },
+                            contentDescription = null,
+                            tint = if (track.isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleFavorite()
+                    },
+                )
+                if (onGoToAlbum != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_go_to_album)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onGoToAlbum()
+                        },
+                    )
+                }
+                if (onGoToArtist != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_go_to_artist)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onGoToArtist()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}

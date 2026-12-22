@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App & Suite -->
+    <string name="app_name">Simple Music</string>
+    <string name="suite_name">Simple Open</string>
+    <string name="license_gplv3">GPLv3</string>
+
+    <!-- Bottom Navigation Tabs -->
+    <string name="nav_home">Inicio</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_search">Buscar</string>
+
+    <!-- Library Sub-Tabs -->
+    <string name="library_tab_artists">Artistas</string>
+    <string name="library_tab_albums">Álbumes</string>
+    <string name="library_tab_songs">Canciones</string>
+
+    <!-- Sort Options -->
+    <string name="sort_by">Ordenar por</string>
+    <string name="sort_title_asc">Título (A–Z)</string>
+    <string name="sort_title_desc">Título (Z–A)</string>
+    <string name="sort_artist_asc">Artista (A–Z)</string>
+    <string name="sort_album_asc">Álbum (A–Z)</string>
+    <string name="sort_year_desc">Año (Más reciente)</string>
+    <string name="sort_date_added_desc">Agregados recientemente</string>
+    <string name="sort_duration_desc">Duración (Más larga)</string>
+    <string name="sort_name_asc">Nombre (A–Z)</string>
+    <string name="sort_album_count_desc">Cantidad de álbumes</string>
+    <string name="sort_track_count_desc">Cantidad de canciones</string>
+
+    <!-- Home Screen -->
+    <string name="home_settings_cd">Ajustes</string>
+    <string name="home_rescan_cd">Volver a escanear biblioteca</string>
+    <string name="home_songs_count">%1$d canciones</string>
+    <string name="home_albums_count">%1$d álbumes</string>
+    <string name="home_artists_count">%1$d artistas</string>
+    <string name="home_continue_listening">Seguir escuchando</string>
+    <string name="home_recently_added">Agregados recientemente</string>
+    <string name="home_empty_title">Tu biblioteca musical está vacía</string>
+    <string name="home_empty_subtitle">Escanea el almacenamiento de tu dispositivo para encontrar archivos FLAC, MP3, Opus, ALAC y otros formatos locales.</string>
+    <string name="home_scan_device_music">Escanear música del dispositivo</string>
+
+    <!-- Permissions -->
+    <string name="permission_audio_title">Se necesita acceso al audio</string>
+    <string name="permission_audio_rationale">Simple Music necesita permiso para leer los archivos de audio almacenados en tu dispositivo y construir tu biblioteca local.</string>
+    <string name="permission_audio_grant">Conceder permiso</string>
+    <string name="permission_audio_settings">Abrir ajustes</string>
+    <string name="permission_audio_denied">Se denegó el permiso de audio. Actívalo en los ajustes del sistema para escanear música local.</string>
+
+    <!-- Scan Progress -->
+    <string name="scan_in_progress">Escaneando biblioteca musical…</string>
+    <string name="scan_scanning_progress">Escaneando… %1$d / %2$d</string>
+    <string name="scan_complete">Escaneo completo (%1$d canciones)</string>
+    <string name="scan_rescan_now">Escanear ahora</string>
+    <string name="scan_error">Error al escanear: %1$s</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_play">Reproducir</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_play_all">Reproducir todo</string>
+    <string name="action_shuffle">Aleatorio</string>
+    <string name="action_play_next">Reproducir siguiente</string>
+    <string name="action_add_to_queue">Añadir a la cola</string>
+    <string name="action_favorite">Añadir a favoritos</string>
+    <string name="action_unfavorite">Quitar de favoritos</string>
+    <string name="action_go_to_album">Ir al álbum</string>
+    <string name="action_go_to_artist">Ir al artista</string>
+    <string name="action_more_options">Más opciones</string>
+    <string name="action_remove">Quitar</string>
+    <string name="action_clear">Limpiar</string>
+    <string name="action_reset">Restablecer</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_done">Listo</string>
+    <string name="action_ok">Aceptar</string>
+    <string name="action_add">Añadir</string>
+    <string name="action_back">Atrás</string>
+    <string name="action_close">Cerrar</string>
+    <string name="action_move_up">Subir</string>
+    <string name="action_move_down">Bajar</string>
+
+    <string name="unknown_artist">Artista desconocido</string>
+    <string name="unknown_album">Álbum desconocido</string>
+    <string name="unknown_title">Pista sin título</string>
+    <string name="tracks_count">%1$d canciones</string>
+    <string name="albums_count">%1$d álbumes</string>
+    <string name="songs_header">Canciones</string>
+    <string name="albums_header">Álbumes</string>
+    <string name="disc_header">Disco %1$d</string>
+    <string name="added_to_queue">Añadido a la cola</string>
+    <string name="playing_next">Se reproducirá a continuación</string>
+
+    <!-- Library Empty States -->
+    <string name="library_empty_songs">No se encontraron canciones</string>
+    <string name="library_empty_albums">No se encontraron álbumes</string>
+    <string name="library_empty_artists">No se encontraron artistas</string>
+
+    <!-- Search Screen -->
+    <string name="search_placeholder">Buscar canciones, álbumes, artistas…</string>
+    <string name="search_clear_cd">Limpiar búsqueda</string>
+    <string name="search_idle_title">Busca en tu biblioteca</string>
+    <string name="search_idle_subtitle">Encuentra canciones, álbumes y artistas almacenados en tu dispositivo.</string>
+    <string name="search_no_results_title">Sin resultados</string>
+    <string name="search_no_results_subtitle">Prueba buscando con otra palabra clave.</string>
+    <string name="search_section_songs">Canciones</string>
+    <string name="search_section_albums">Álbumes</string>
+    <string name="search_section_artists">Artistas</string>
+
+    <!-- Player & Now Playing -->
+    <string name="player_now_playing">Reproduciendo ahora</string>
+    <string name="player_collapse_cd">Minimizar reproductor</string>
+    <string name="player_artwork_cd">Portada del álbum</string>
+    <string name="player_previous_cd">Pista anterior</string>
+    <string name="player_next_cd">Pista siguiente</string>
+    <string name="player_play_cd">Reproducir</string>
+    <string name="player_pause_cd">Pausar</string>
+    <string name="player_shuffle_cd">Activar o desactivar aleatorio</string>
+    <string name="player_repeat_cd">Cambiar modo de repetición</string>
+    <string name="player_repeat_off">Sin repetición</string>
+    <string name="player_repeat_all">Repetir todo</string>
+    <string name="player_repeat_one">Repetir una</string>
+    <string name="player_queue">Cola</string>
+    <string name="player_sleep_timer">Temporizador</string>
+    <string name="player_playback_controls">Velocidad y bucle</string>
+    <string name="player_no_track_loaded">Nada reproduciéndose</string>
+
+    <!-- Queue Sheet -->
+    <string name="queue_title">A continuación</string>
+    <string name="queue_empty">La cola está vacía</string>
+    <string name="queue_clear">Limpiar cola</string>
+    <string name="queue_now_playing_label">Reproduciendo</string>
+    <string name="queue_track_count">%1$d en la cola</string>
+
+    <!-- Sleep Timer Sheet -->
+    <string name="sleep_timer_title">Temporizador de apagado</string>
+    <string name="sleep_timer_15m">15 minutos</string>
+    <string name="sleep_timer_30m">30 minutos</string>
+    <string name="sleep_timer_45m">45 minutos</string>
+    <string name="sleep_timer_60m">60 minutos</string>
+    <string name="sleep_timer_custom">Duración personalizada</string>
+    <string name="sleep_timer_custom_hint">Minutos (1–480)</string>
+    <string name="sleep_timer_end_of_track">Al terminar la pista actual</string>
+    <string name="sleep_timer_cancel">Cancelar temporizador</string>
+    <string name="sleep_timer_remaining">Restan %1$s</string>
+    <string name="sleep_timer_end_of_track_active">Se detiene al terminar la pista</string>
+    <string name="sleep_timer_off">Desactivado</string>
+    <string name="sleep_timer_set">Activar temporizador</string>
+
+    <!-- Speed, Pitch & A-B Loop Sheet -->
+    <string name="controls_title">Controles de reproducción</string>
+    <string name="controls_speed">Velocidad de reproducción</string>
+    <string name="controls_pitch">Tono</string>
+    <string name="controls_multiplier_value">%1$.2fx</string>
+    <string name="controls_reset">Restablecer a 1.00x</string>
+    <string name="controls_ab_loop">Bucle A–B</string>
+    <string name="controls_ab_loop_set_a">Fijar A</string>
+    <string name="controls_ab_loop_set_b">Fijar B</string>
+    <string name="controls_ab_loop_clear">Quitar bucle</string>
+    <string name="controls_ab_loop_active">Bucle activo</string>
+    <string name="controls_ab_loop_point_a">A: %1$s</string>
+    <string name="controls_ab_loop_point_b">B: %1$s</string>
+    <string name="controls_ab_loop_unset">Sin definir</string>
+
+    <!-- Audio Quality -->
+    <string name="audio_quality_lossless">Sin pérdida</string>
+    <string name="audio_quality_hires">Hi-Res</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_section_appearance">Apariencia e idioma</string>
+    <string name="settings_section_library">Biblioteca y escáner</string>
+    <string name="settings_section_audio">Audio y reproducción</string>
+    <string name="settings_section_about">Acerca de</string>
+
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_system">Predeterminado del sistema</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_spanish">Español</string>
+
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_system">Predeterminado del sistema</string>
+    <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_dark">Oscuro</string>
+    <string name="settings_theme_amoled">Negro AMOLED</string>
+
+    <string name="settings_min_duration">Duración mínima de pista</string>
+    <string name="settings_min_duration_subtitle">Omite clips cortos como tonos de llamada o notas de voz</string>
+    <string name="settings_min_duration_seconds">%1$d segundos</string>
+    <string name="settings_min_duration_off">Incluir todas las duraciones (0 s)</string>
+
+    <string name="settings_whitelisted_folders">Carpetas incluidas (Lista blanca)</string>
+    <string name="settings_whitelisted_folders_subtitle">Cuando se define, solo se escanea el audio dentro de estas carpetas</string>
+    <string name="settings_blacklisted_folders">Carpetas excluidas (Lista negra)</string>
+    <string name="settings_blacklisted_folders_subtitle">Omite archivos de audio dentro de estas carpetas</string>
+    <string name="settings_add_folder">Añadir carpeta</string>
+    <string name="settings_no_folders">Sin carpetas configuradas</string>
+    <string name="settings_rescan_library">Volver a escanear biblioteca</string>
+    <string name="settings_rescan_library_subtitle">Actualiza pistas, álbumes, portadas y metadatos FLAC</string>
+
+    <string name="settings_replaygain">ReplayGain</string>
+    <string name="settings_replaygain_subtitle">Normaliza el volumen usando las etiquetas ReplayGain incrustadas</string>
+    <string name="settings_replaygain_off">Desactivado</string>
+    <string name="settings_replaygain_track">Ganancia por pista</string>
+    <string name="settings_replaygain_album">Ganancia por álbum</string>
+
+    <string name="settings_audio_focus">Comportamiento del foco de audio</string>
+    <string name="settings_audio_focus_subtitle">Cómo responde la reproducción ante navegación o notificaciones</string>
+    <string name="settings_audio_focus_duck">Reducir volumen</string>
+    <string name="settings_audio_focus_pause">Pausar reproducción</string>
+
+    <string name="settings_bt_auto_resume">Reanudar con Bluetooth</string>
+    <string name="settings_bt_auto_resume_subtitle">Reanuda la reproducción automáticamente al reconectar un dispositivo de audio Bluetooth</string>
+
+    <string name="settings_about_version">Simple Music v%1$s · Simple Open · GPLv3</string>
+    <string name="settings_about_foss_note">Software 100% libre y de código abierto. Sin rastreadores, sin anuncios y sin servicios propietarios.</string>
+    <string name="settings_about_license">Licencia: GNU General Public License v3.0</string>
+
+    <!-- Playback Notification Channel -->
+    <string name="notification_channel_playback_name">Reproducción de música</string>
+    <string name="notification_channel_playback_description">Controles para la reproducción de audio activa</string>
+</resources>
