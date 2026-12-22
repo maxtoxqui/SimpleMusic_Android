@@ -27,6 +27,7 @@ class SleepTimerManager(
 
     private var countdownJob: Job? = null
     private var onExpireCallback: (() -> Unit)? = null
+    private var generation: Long = 0L
 
     /** Starts a countdown timer for [minutes] minutes. Non-positive values cancel any active timer. */
     fun startMinutes(minutes: Int, onExpired: () -> Unit) {
@@ -46,6 +47,7 @@ class SleepTimerManager(
         val safeTick = tickIntervalMs.coerceAtLeast(1L)
         synchronized(lock) {
             countdownJob?.cancel()
+            val token = ++generation
             onExpireCallback = onExpired
             _state.value = SleepTimerState(
                 isActive = true,
@@ -59,14 +61,18 @@ class SleepTimerManager(
                     delay(step)
                     remaining -= step
                     if (remaining > 0L) {
-                        _state.value = SleepTimerState(
-                            isActive = true,
-                            remainingMs = remaining,
-                            stopAfterCurrentTrack = false,
-                        )
+                        synchronized(lock) {
+                            if (generation != token) return@launch
+                            _state.value = SleepTimerState(
+                                isActive = true,
+                                remainingMs = remaining,
+                                stopAfterCurrentTrack = false,
+                            )
+                        }
                     }
                 }
                 val callback = synchronized(lock) {
+                    if (generation != token) return@launch
                     val cb = onExpireCallback
                     onExpireCallback = null
                     countdownJob = null
@@ -83,6 +89,7 @@ class SleepTimerManager(
         synchronized(lock) {
             countdownJob?.cancel()
             countdownJob = null
+            generation++
             onExpireCallback = onExpired
             _state.value = SleepTimerState(
                 isActive = true,
@@ -107,6 +114,7 @@ class SleepTimerManager(
             onExpireCallback = null
             countdownJob?.cancel()
             countdownJob = null
+            generation++
             _state.value = SleepTimerState()
             cb
         }
@@ -119,6 +127,7 @@ class SleepTimerManager(
         synchronized(lock) {
             countdownJob?.cancel()
             countdownJob = null
+            generation++
             onExpireCallback = null
             _state.value = SleepTimerState()
         }

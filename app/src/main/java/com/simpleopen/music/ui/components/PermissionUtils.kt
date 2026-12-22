@@ -59,3 +59,42 @@ fun rememberAudioPermissionRequester(
         }
     }
 }
+
+fun hasBluetoothConnectPermission(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.BLUETOOTH_CONNECT,
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+
+@Composable
+fun rememberBluetoothConnectPermissionRequester(
+    onPermissionGranted: () -> Unit,
+    onPermissionDenied: () -> Unit = {},
+): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            onPermissionGranted()
+        } else {
+            onPermissionDenied()
+        }
+    }
+
+    return remember(context, launcher, onPermissionGranted, onPermissionDenied) {
+        {
+            if (hasBluetoothConnectPermission(context)) {
+                onPermissionGranted()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                launcher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                onPermissionGranted()
+            }
+        }
+    }
+}

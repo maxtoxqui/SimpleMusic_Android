@@ -47,7 +47,13 @@ internal object TrackMediaItemMapper {
             .setMediaMetadata(metadataBuilder.build())
 
         if (uri != null) {
-            itemBuilder.setUri(uri)
+            itemBuilder
+                .setUri(uri)
+                .setRequestMetadata(
+                    MediaItem.RequestMetadata.Builder()
+                        .setMediaUri(uri)
+                        .build(),
+                )
         }
 
         return itemBuilder.build()

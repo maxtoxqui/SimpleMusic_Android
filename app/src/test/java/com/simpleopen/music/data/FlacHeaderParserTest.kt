@@ -115,6 +115,42 @@ class FlacHeaderParserTest {
         assertNull(FlacHeaderParser.parse(ByteArrayInputStream("fLaC".toByteArray())))
     }
 
+    @Test
+    fun parse_oversizedId3v2Header_returnsNullWithoutExcessiveSkip() {
+        // Syncsafe size = 0x0FFFFFFF (~268 MiB) exceeds MAX_ID3V2_SKIP_BYTES
+        val header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+            3, 0, 0,
+            0x7F, 0x7F, 0x7F, 0x7F,
+        )
+        assertNull(FlacHeaderParser.parse(ByteArrayInputStream(header)))
+    }
+
+    @Test
+    fun parse_stopsAfterStreamInfoAndVorbisComment_beforeTrailingPictureBlock() {
+        val baseFlac = buildSyntheticFlac(
+            sampleRateHz = 48_000,
+            channels = 2,
+            bitDepth = 24,
+            totalSamples = 48_000L * 120L,
+            comments = listOf("TITLE=Early Exit Test", "REPLAYGAIN_TRACK_GAIN=-4.2 dB"),
+            vorbisIsLastBlock = false,
+        )
+        // Append a huge claimed PICTURE block (type 6, 4 MiB) with NO payload bytes;
+        // if the parser stopped early after STREAMINFO + VORBIS_COMMENT, it won't read it.
+        val out = ByteArrayOutputStream()
+        out.write(baseFlac)
+        writeBlockHeader(out, isLast = true, blockType = 6, length = 4 * 1024 * 1024)
+
+        val meta = FlacHeaderParser.parse(ByteArrayInputStream(out.toByteArray()))
+        assertNotNull(meta)
+        meta!!
+        assertEquals(48_000, meta.sampleRateHz)
+        assertEquals(24, meta.bitDepth)
+        assertEquals("Early Exit Test", meta.title)
+        assertEquals(-4.2f, meta.replayGainTrackDb!!, 0.001f)
+    }
+
     private fun buildSyntheticFlac(
         sampleRateHz: Int,
         channels: Int,
@@ -122,6 +158,7 @@ class FlacHeaderParserTest {
         totalSamples: Long,
         comments: List<String>,
         includePaddingBeforeComments: Boolean = false,
+        vorbisIsLastBlock: Boolean = true,
     ): ByteArray {
         val out = ByteArrayOutputStream()
         // Magic
@@ -164,7 +201,7 @@ class FlacHeaderParserTest {
                 vorbisPayload.write(commentBytes)
             }
             val payloadBytes = vorbisPayload.toByteArray()
-            writeBlockHeader(out, isLast = true, blockType = 4, length = payloadBytes.size)
+            writeBlockHeader(out, isLast = vorbisIsLastBlock, blockType = 4, length = payloadBytes.size)
             out.write(payloadBytes)
         }
 

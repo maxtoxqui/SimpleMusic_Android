@@ -13,6 +13,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -37,7 +38,7 @@ class AlbumDetailViewModel @Inject constructor(
     val uiState: StateFlow<AlbumDetailUiState> = combine(
         libraryRepository.album(albumId),
         libraryRepository.albumTracks(albumId),
-        playbackController.playbackState.map { it.currentTrack?.id },
+        playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
     ) { album, tracks, currentTrackId ->
         val representativeQuality = tracks
             .map { it.audioQuality }

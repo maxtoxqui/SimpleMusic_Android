@@ -64,6 +64,7 @@ import com.simpleopen.music.simpleopen.i18n.AppLanguage
 import com.simpleopen.music.simpleopen.i18n.LocaleManager
 import com.simpleopen.music.simpleopen.theme.ThemeMode
 import com.simpleopen.music.ui.components.rememberAudioPermissionRequester
+import com.simpleopen.music.ui.components.rememberBluetoothConnectPermissionRequester
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -89,6 +90,11 @@ fun SettingsScreen(
         onPermissionDenied = {
             scope.launch { snackbarHostState.showSnackbar(permissionDeniedMessage) }
         },
+    )
+
+    val requestBluetoothForAutoResume = rememberBluetoothConnectPermissionRequester(
+        onPermissionGranted = { viewModel.setAutoResumeOnBluetooth(true) },
+        onPermissionDenied = { viewModel.setAutoResumeOnBluetooth(false) },
     )
 
     val whitelistFolderPicker = rememberLauncherForActivityResult(
@@ -440,7 +446,13 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Switch(
                             checked = prefs.autoResumeOnBluetooth,
-                            onCheckedChange = viewModel::setAutoResumeOnBluetooth,
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    requestBluetoothForAutoResume()
+                                } else {
+                                    viewModel.setAutoResumeOnBluetooth(false)
+                                }
+                            },
                         )
                     }
                 }

@@ -101,4 +101,31 @@ class SleepTimerManagerTest {
         assertTrue(manager.onTrackEnded())
         assertTrue(endOfTrackExpired)
     }
+
+    @Test
+    fun `replacing countdown cancels old timer and only invokes new callback`() = runTest {
+        val manager = SleepTimerManager(scope = this, tickIntervalMs = 1_000L)
+        var oldExpired = false
+        var newExpired = false
+
+        manager.startCountdown(2_000L) { oldExpired = true }
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(1_000L, manager.state.value.remainingMs)
+
+        manager.startCountdown(4_000L) { newExpired = true }
+        assertEquals(4_000L, manager.state.value.remainingMs)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertFalse(oldExpired)
+        assertFalse(newExpired)
+        assertEquals(2_000L, manager.state.value.remainingMs)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertFalse(oldExpired)
+        assertTrue(newExpired)
+        assertFalse(manager.state.value.isActive)
+    }
 }
