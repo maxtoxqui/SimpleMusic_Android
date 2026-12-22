@@ -130,24 +130,27 @@ class PlaybackController @Inject constructor(
     private fun observeQueueMetadataUpdates() {
         mainScope.launch {
             queueRepository.observeQueue().collectLatest { dbTracks ->
-                if (queueTracks.isEmpty() || dbTracks.isEmpty()) return@collectLatest
-                val byId = dbTracks.associateBy { it.id }
-                var changed = false
-                for (i in queueTracks.indices) {
-                    val updated = byId[queueTracks[i].id]
-                    if (updated != null && updated != queueTracks[i]) {
-                        queueTracks[i] = updated
-                        changed = true
+                if (dbTracks.isEmpty()) return@collectLatest
+                queueMutex.withLock {
+                    if (queueTracks.isEmpty()) return@withLock
+                    val byId = dbTracks.associateBy { it.id }
+                    var changed = false
+                    for (i in queueTracks.indices) {
+                        val updated = byId[queueTracks[i].id]
+                        if (updated != null && updated != queueTracks[i]) {
+                            queueTracks[i] = updated
+                            changed = true
+                        }
                     }
-                }
-                if (changed) {
-                    val snapshot = queueTracks.toList()
-                    _playbackState.update { current ->
-                        val activeTrack = snapshot.getOrNull(current.currentIndex)
-                        current.copy(
-                            queue = snapshot,
-                            currentTrack = activeTrack,
-                        )
+                    if (changed) {
+                        val snapshot = queueTracks.toList()
+                        _playbackState.update { current ->
+                            val activeTrack = snapshot.getOrNull(current.currentIndex)
+                            current.copy(
+                                queue = snapshot,
+                                currentTrack = activeTrack,
+                            )
+                        }
                     }
                 }
             }

@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -88,7 +89,7 @@ fun SimpleMusicAppRoot(
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val navController = rememberNavController()
-    val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+    val hasActiveTrack by playerViewModel.hasActiveTrack.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
@@ -107,10 +108,11 @@ fun SimpleMusicAppRoot(
 
     val isSettingsRoute = currentRoute == Routes.SETTINGS
     val showBottomNavBar = currentRoute in setOf(Routes.HOME, Routes.LIBRARY, Routes.SEARCH)
-    val showMiniPlayer = !isSettingsRoute && playbackState.currentTrack != null
+    val showMiniPlayer = !isSettingsRoute && hasActiveTrack
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 Column {
@@ -119,6 +121,7 @@ fun SimpleMusicAppRoot(
                         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                     ) {
+                        val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
                         MiniPlayer(
                             playbackState = playbackState,
                             onOpenNowPlaying = { isNowPlayingOpen = true },
@@ -239,6 +242,7 @@ fun SimpleMusicAppRoot(
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         ) {
+            val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
             NowPlayingSheet(
                 playbackState = playbackState,
                 onCollapse = { isNowPlayingOpen = false },

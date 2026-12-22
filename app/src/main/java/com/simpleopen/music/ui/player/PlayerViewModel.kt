@@ -7,7 +7,11 @@ import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.domain.model.PlaybackState
 import com.simpleopen.music.domain.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -18,6 +22,11 @@ class PlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
+
+    val hasActiveTrack: StateFlow<Boolean> = playbackController.playbackState
+        .map { it.currentTrack != null }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
         playbackController.playTracks(tracks, startIndex)
