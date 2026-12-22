@@ -3,6 +3,7 @@ name: Android CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
 
@@ -30,3 +31,36 @@ jobs:
         with:
           name: simple-music-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  release-apk:
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Debug APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: simple-music-debug-apk
+          path: release-artifacts
+
+      - name: Publish Debug APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          APK_NAME="SimpleMusic-${GITHUB_REF_NAME}-debug.apk"
+          cp release-artifacts/app-debug.apk "${APK_NAME}"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${APK_NAME}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${APK_NAME}" \
+              --prerelease \
+              --title "Simple Music ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
+
