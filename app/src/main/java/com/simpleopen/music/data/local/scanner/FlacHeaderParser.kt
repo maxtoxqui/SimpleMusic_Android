@@ -33,6 +33,7 @@ object FlacHeaderParser {
     private const val BLOCK_TYPE_INVALID = 127
     private const val STREAMINFO_MIN_LENGTH = 34
     private const val MAX_VORBIS_COMMENT_BYTES = 2 * 1024 * 1024 // 2 MiB safety cap
+    private const val MAX_ID3V2_SKIP_BYTES = 16L * 1024 * 1024 // 16 MiB safety cap
     private const val MAX_METADATA_BLOCKS = 128
 
     private val YEAR_REGEX = Regex("""\b(\d{4})\b""")
@@ -54,6 +55,7 @@ object FlacHeaderParser {
                     (restOfId3Header[5].toInt() and 0x7F)
                 val hasFooter = (restOfId3Header[1].toInt() and 0x10) != 0
                 val totalSkip = id3Size.toLong() + if (hasFooter) 10L else 0L
+                if (totalSkip < 0L || totalSkip > MAX_ID3V2_SKIP_BYTES) return null
                 if (!skipFully(inputStream, totalSkip)) return null
                 readExact(inputStream, 4) ?: return null
             } else {
@@ -70,6 +72,7 @@ object FlacHeaderParser {
 
             var streamInfo: StreamInfo? = null
             var vorbisTags: Map<String, String> = emptyMap()
+            var foundVorbisComment = false
             var isLastBlock = false
             var blockCount = 0
 
@@ -99,11 +102,17 @@ object FlacHeaderParser {
                         } else {
                             if (!skipFully(inputStream, blockLength.toLong())) break
                         }
+                        foundVorbisComment = true
                     }
 
                     else -> {
                         if (!skipFully(inputStream, blockLength.toLong())) break
                     }
+                }
+
+                // Stop before skipping large trailing PICTURE / PADDING blocks once we have what we need
+                if (streamInfo != null && foundVorbisComment) {
+                    break
                 }
             }
 

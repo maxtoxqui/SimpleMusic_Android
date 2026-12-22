@@ -153,7 +153,6 @@ class LocalLibraryScanner @Inject constructor(
             append("${MediaStore.Audio.Media.IS_RINGTONE} = 0")
             append(" AND ${MediaStore.Audio.Media.IS_ALARM} = 0")
             append(" AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0")
-            append(" AND ${MediaStore.Audio.Media.DURATION} > 0")
         }
 
         context.contentResolver.query(
@@ -206,17 +205,18 @@ class LocalLibraryScanner @Inject constructor(
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(colId)
-                val durationMs = cursor.getLong(colDuration)
+                val durationMs = if (!cursor.isNull(colDuration)) cursor.getLong(colDuration) else 0L
                 val dataPath = if (colData >= 0) cursor.getString(colData) else null
                 val relPath = if (colRelPath >= 0) cursor.getString(colRelPath) else null
                 val displayName = if (colDisplayName >= 0) cursor.getString(colDisplayName) else null
                 val effectivePath = dataPath?.takeIf { it.isNotBlank() }
                     ?: listOfNotNull(relPath?.trimEnd('/'), displayName).joinToString("/").takeIf { it.isNotBlank() }
 
+                val deferDurationFilter = durationMs <= 0L
                 if (!ScannerFilter.shouldInclude(
                         path = effectivePath,
                         durationMs = durationMs,
-                        minDurationSeconds = prefs.minDurationSeconds,
+                        minDurationSeconds = if (deferDurationFilter) 0 else prefs.minDurationSeconds,
                         whitelistedFolders = prefs.whitelistedFolders,
                         blacklistedFolders = prefs.blacklistedFolders,
                     )
@@ -255,11 +255,16 @@ class LocalLibraryScanner @Inject constructor(
                     0
                 }
 
+                val mediaStoreTitle = cleanString(cursor.getString(colTitle))
+                val fileNameBase = displayName?.substringBeforeLast('.')
+                val hasTagTitle = mediaStoreTitle != null && !mediaStoreTitle.equals(fileNameBase, ignoreCase = true)
+
                 candidates += AudioCandidate(
                     id = id,
-                    title = cleanString(cursor.getString(colTitle))
-                        ?: displayName?.substringBeforeLast('.')
+                    title = mediaStoreTitle
+                        ?: fileNameBase
                         ?: UNKNOWN_TITLE,
+                    hasTagTitle = hasTagTitle,
                     artistIdHint = cursor.getLong(colArtistId),
                     artistName = cleanArtistOrAlbum(cursor.getString(colArtist)) ?: UNKNOWN_ARTIST,
                     albumIdHint = mediaStoreAlbumId,
@@ -277,6 +282,8 @@ class LocalLibraryScanner @Inject constructor(
                     displayName = displayName,
                     dateAddedEpochMs = cursor.getLong(colDateAdded) * 1000L,
                     artworkUri = artworkUri,
+                    needsPostDurationFilter = deferDurationFilter,
+                    prefsForPostFilter = if (deferDurationFilter) prefs else null,
                 )
             }
         }
@@ -345,6 +352,7 @@ class LocalLibraryScanner @Inject constructor(
                     out += AudioCandidate(
                         id = stableId,
                         title = name?.substringBeforeLast('.') ?: UNKNOWN_TITLE,
+                        hasTagTitle = false,
                         artistIdHint = 0L,
                         artistName = UNKNOWN_ARTIST,
                         albumIdHint = 0L,
@@ -388,11 +396,13 @@ class LocalLibraryScanner @Inject constructor(
         var discNumber: Int? = candidate.discNumber
         var trackNumber: Int? = candidate.trackNumber
         var title: String = candidate.title
+        var hasTagTitle: Boolean = candidate.hasTagTitle
         var artistName: String = candidate.artistName
         var albumTitle: String = candidate.albumTitle
         var durationMs: Long = candidate.durationMs
 
         val isFlac = inferredCodec == "FLAC"
+        var parsedFlac = false
         if (isFlac) {
             val flacMeta = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -401,6 +411,7 @@ class LocalLibraryScanner @Inject constructor(
             }.getOrNull()
 
             if (flacMeta != null) {
+                parsedFlac = true
                 sampleRateHz = flacMeta.sampleRateHz
                 bitDepth = flacMeta.bitDepth
                 if (durationMs <= 0L && flacMeta.durationMs > 0L) {
@@ -413,8 +424,9 @@ class LocalLibraryScanner @Inject constructor(
                 year = year ?: flacMeta.year
                 discNumber = discNumber ?: flacMeta.discNumber
                 trackNumber = trackNumber ?: flacMeta.trackNumber
-                if (title == UNKNOWN_TITLE && !flacMeta.title.isNullOrBlank()) {
+                if ((!hasTagTitle || title == UNKNOWN_TITLE) && !flacMeta.title.isNullOrBlank()) {
                     title = flacMeta.title
+                    hasTagTitle = true
                 }
                 if (artistName == UNKNOWN_ARTIST && !flacMeta.artist.isNullOrBlank()) {
                     artistName = flacMeta.artist
@@ -425,8 +437,12 @@ class LocalLibraryScanner @Inject constructor(
             }
         }
 
-        // Use MediaMetadataRetriever when technical or tag info is missing (non-FLAC or SAF fallback)
-        val needsRetriever = !isFlac || sampleRateHz == null || durationMs <= 0L || genre == null
+        // Skip slow MediaMetadataRetriever on FLAC files already parsed by FlacHeaderParser
+        val needsRetriever = if (isFlac && parsedFlac) {
+            sampleRateHz == null || bitDepth == null || durationMs <= 0L
+        } else {
+            !isFlac || sampleRateHz == null || durationMs <= 0L
+        }
         if (needsRetriever) {
             val retriever = MediaMetadataRetriever()
             try {
@@ -481,9 +497,12 @@ class LocalLibraryScanner @Inject constructor(
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR),
                     )
                 }
-                if (title == UNKNOWN_TITLE) {
+                if (!hasTagTitle || title == UNKNOWN_TITLE) {
                     cleanString(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE))
-                        ?.let { title = it }
+                        ?.let {
+                            title = it
+                            hasTagTitle = true
+                        }
                 }
                 if (artistName == UNKNOWN_ARTIST) {
                     cleanArtistOrAlbum(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
@@ -659,6 +678,7 @@ class LocalLibraryScanner @Inject constructor(
     private data class AudioCandidate(
         val id: Long,
         val title: String,
+        val hasTagTitle: Boolean = true,
         val artistIdHint: Long,
         val artistName: String,
         val albumIdHint: Long,

@@ -84,8 +84,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun resetSpeedAndPitch() {
-        playbackController.setPlaybackSpeed(1.0f)
-        playbackController.setPlaybackPitch(1.0f)
+        playbackController.resetSpeedAndPitch()
     }
 
     fun setSleepTimerMinutes(minutes: Int) {

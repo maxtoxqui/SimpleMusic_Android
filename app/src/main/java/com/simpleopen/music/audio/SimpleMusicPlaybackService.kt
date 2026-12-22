@@ -209,7 +209,19 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> {
-            return Futures.immediateFuture(mediaItems)
+            val resolved = mediaItems.map { item ->
+                if (item.localConfiguration != null) {
+                    item
+                } else {
+                    val uri = item.requestMetadata.mediaUri
+                    if (uri != null) {
+                        item.buildUpon().setUri(uri).build()
+                    } else {
+                        item
+                    }
+                }
+            }
+            return Futures.immediateFuture(resolved)
         }
     }
 
@@ -319,6 +331,11 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     }
 
     private fun requestAudioFocus(): Boolean {
+        activeFocusRequest?.let { previous ->
+            audioManager.abandonAudioFocusRequest(previous)
+            activeFocusRequest = null
+        }
+
         val frameworkAttributes = android.media.AudioAttributes.Builder()
             .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -331,9 +348,9 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             .setOnAudioFocusChangeListener(audioFocusChangeListener)
             .build()
 
-        activeFocusRequest = focusRequest
         val result = audioManager.requestAudioFocus(focusRequest)
         hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        activeFocusRequest = if (hasAudioFocus) focusRequest else null
         return hasAudioFocus
     }
 

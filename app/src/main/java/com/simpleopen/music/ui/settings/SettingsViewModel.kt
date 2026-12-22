@@ -34,9 +34,9 @@ class SettingsViewModel @Inject constructor(
     val scanState: StateFlow<ScanState> = libraryRepository.scanProgress
 
     fun setLanguage(language: AppLanguage) {
-        LocaleManager.applyLanguage(language)
         viewModelScope.launch {
             preferencesRepository.setLanguageTag(language.languageTag)
+            LocaleManager.applyLanguage(language)
         }
     }
 

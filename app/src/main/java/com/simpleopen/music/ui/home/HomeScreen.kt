@@ -63,8 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleopen.music.R
-import com.simpleopen.music.domain.model.PlaybackState
 import com.simpleopen.music.domain.model.ScanState
+import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.components.AlbumCard
 import com.simpleopen.music.ui.components.ArtworkFallbackType
 import com.simpleopen.music.ui.components.ArtworkImage
@@ -286,10 +286,12 @@ fun HomeScreen(
                 }
 
                 // Continue Listening Card
-                if (uiState.playbackState.currentTrack != null) {
+                val activeTrack = uiState.currentTrack
+                if (activeTrack != null) {
                     item(key = "continue_listening") {
                         ContinueListeningCard(
-                            playbackState = uiState.playbackState,
+                            track = activeTrack,
+                            isPlaying = uiState.isPlaying,
                             onCardClick = onOpenNowPlaying,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -344,7 +346,7 @@ fun HomeScreen(
                     ) { index, track ->
                         TrackRow(
                             track = track,
-                            isCurrentTrack = uiState.playbackState.currentTrack?.id == track.id,
+                            isCurrentTrack = uiState.currentTrack?.id == track.id,
                             onClick = { viewModel.playTracks(uiState.recentlyAddedTracks, index) },
                             onPlayNext = {
                                 viewModel.playNext(track)
@@ -367,12 +369,12 @@ fun HomeScreen(
 
 @Composable
 private fun ContinueListeningCard(
-    playbackState: PlaybackState,
+    track: Track,
+    isPlaying: Boolean,
     onCardClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val track = playbackState.currentTrack ?: return
     val displayTitle = track.title.ifBlank { stringResource(R.string.unknown_title) }
     val displayArtist = track.artistName.ifBlank { stringResource(R.string.unknown_artist) }
 
@@ -441,13 +443,13 @@ private fun ContinueListeningCard(
                     modifier = Modifier.size(46.dp),
                 ) {
                     Icon(
-                        imageVector = if (playbackState.isPlaying) {
+                        imageVector = if (isPlaying) {
                             Icons.Rounded.Pause
                         } else {
                             Icons.Rounded.PlayArrow
                         },
                         contentDescription = stringResource(
-                            if (playbackState.isPlaying) {
+                            if (isPlaying) {
                                 R.string.player_pause_cd
                             } else {
                                 R.string.player_play_cd

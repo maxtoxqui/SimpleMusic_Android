@@ -13,7 +13,6 @@ import com.simpleopen.music.domain.model.PlaybackState
 import com.simpleopen.music.domain.model.RepeatMode
 import com.simpleopen.music.domain.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +26,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,8 +50,9 @@ class PlaybackController @Inject constructor(
     private val sleepTimerManager = SleepTimerManager(mainScope)
     private val abLoopController = AbLoopController()
 
+    private val connectMutex = Mutex()
+    private val queueMutex = Mutex()
     private val queueTracks = mutableListOf<Track>()
-    private var controllerDeferred = CompletableDeferred<MediaController>()
     private var mediaController: MediaController? = null
     private var positionPollJob: Job? = null
     private var hasUserMutatedQueue: Boolean = false
@@ -158,68 +160,60 @@ class PlaybackController @Inject constructor(
                 runCatching { queueRepository.restoreQueue() }.getOrNull()
             }
 
-            if (restored != null && restored.tracks.isNotEmpty() && !hasUserMutatedQueue) {
-                queueTracks.clear()
-                queueTracks.addAll(restored.tracks)
-                val activeTrack = restored.tracks.getOrNull(restored.currentIndex)
-                _playbackState.update {
-                    it.copy(
-                        currentTrack = activeTrack,
-                        queue = restored.tracks,
-                        currentIndex = restored.currentIndex,
-                        positionMs = restored.positionMs,
-                        durationMs = activeTrack?.durationMs ?: 0L,
-                    )
+            queueMutex.withLock {
+                if (restored != null && restored.tracks.isNotEmpty() && !hasUserMutatedQueue) {
+                    queueTracks.clear()
+                    queueTracks.addAll(restored.tracks)
+                    val activeTrack = restored.tracks.getOrNull(restored.currentIndex)
+                    _playbackState.update {
+                        it.copy(
+                            currentTrack = activeTrack,
+                            queue = restored.tracks,
+                            currentIndex = restored.currentIndex,
+                            positionMs = restored.positionMs,
+                            durationMs = activeTrack?.durationMs ?: 0L,
+                        )
+                    }
+                }
+
+                val controller = awaitController() ?: return@launch
+
+                if (controller.mediaItemCount == 0 &&
+                    restored != null &&
+                    restored.tracks.isNotEmpty() &&
+                    !hasUserMutatedQueue
+                ) {
+                    val items = restored.tracks.map(TrackMediaItemMapper::toMediaItem)
+                    controller.setMediaItems(items, restored.currentIndex, restored.positionMs)
+                    controller.prepare()
+                }
+
+                syncStateFromPlayer()
+                if (controller.isPlaying) {
+                    startPositionPolling()
                 }
             }
-
-            val controller = connectToService() ?: return@launch
-
-            if (controller.mediaItemCount == 0 &&
-                restored != null &&
-                restored.tracks.isNotEmpty() &&
-                !hasUserMutatedQueue
-            ) {
-                val items = restored.tracks.map(TrackMediaItemMapper::toMediaItem)
-                controller.setMediaItems(items, restored.currentIndex, restored.positionMs)
-                controller.prepare()
-            }
-
-            syncStateFromPlayer()
-            if (controller.isPlaying) {
-                startPositionPolling()
-            }
         }
-    }
-
-    private suspend fun connectToService(): MediaController? {
-        mediaController?.let { if (it.isConnected) return it }
-        return runCatching {
-            val sessionToken = SessionToken(
-                context,
-                ComponentName(context, SimpleMusicPlaybackService::class.java),
-            )
-            val controller = MediaController.Builder(context, sessionToken)
-                .buildAsync()
-                .await()
-            controller.addListener(playerListener)
-            mediaController = controller
-            if (!controllerDeferred.isCompleted) {
-                controllerDeferred.complete(controller)
-            }
-            controller
-        }.getOrNull()
     }
 
     private suspend fun awaitController(): MediaController? {
         mediaController?.let { if (it.isConnected) return it }
-        if (controllerDeferred.isCompleted) {
-            val existing = runCatching { controllerDeferred.await() }.getOrNull()
-            if (existing != null && existing.isConnected) return existing
-            controllerDeferred = CompletableDeferred()
-            return connectToService()
+        return connectMutex.withLock {
+            mediaController?.let { if (it.isConnected) return@withLock it }
+            mediaController?.removeListener(playerListener)
+            runCatching {
+                val sessionToken = SessionToken(
+                    context,
+                    ComponentName(context, SimpleMusicPlaybackService::class.java),
+                )
+                val controller = MediaController.Builder(context, sessionToken)
+                    .buildAsync()
+                    .await()
+                controller.addListener(playerListener)
+                mediaController = controller
+                controller
+            }.getOrNull()
         }
-        return runCatching { controllerDeferred.await() }.getOrNull()
     }
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
@@ -232,31 +226,33 @@ class PlaybackController @Inject constructor(
         abLoopController.clear()
 
         mainScope.launch {
-            queueTracks.clear()
-            queueTracks.addAll(tracks)
-            val snapshot = queueTracks.toList()
-            val targetTrack = snapshot[safeIndex]
+            queueMutex.withLock {
+                queueTracks.clear()
+                queueTracks.addAll(tracks)
+                val snapshot = queueTracks.toList()
+                val targetTrack = snapshot[safeIndex]
 
-            _playbackState.update {
-                it.copy(
-                    currentTrack = targetTrack,
-                    queue = snapshot,
-                    currentIndex = safeIndex,
-                    positionMs = 0L,
-                    durationMs = targetTrack.durationMs,
-                )
+                _playbackState.update {
+                    it.copy(
+                        currentTrack = targetTrack,
+                        queue = snapshot,
+                        currentIndex = safeIndex,
+                        positionMs = 0L,
+                        durationMs = targetTrack.durationMs,
+                    )
+                }
+
+                val controller = awaitController()
+                if (controller != null) {
+                    val items = snapshot.map(TrackMediaItemMapper::toMediaItem)
+                    controller.setMediaItems(items, safeIndex, 0L)
+                    controller.prepare()
+                    controller.play()
+                    syncStateFromPlayer()
+                }
+
+                persistQueue(snapshot, safeIndex, 0L)
             }
-
-            val controller = awaitController()
-            if (controller != null) {
-                val items = snapshot.map(TrackMediaItemMapper::toMediaItem)
-                controller.setMediaItems(items, safeIndex, 0L)
-                controller.prepare()
-                controller.play()
-                syncStateFromPlayer()
-            }
-
-            persistQueue(snapshot, safeIndex, 0L)
         }
     }
 
@@ -267,157 +263,202 @@ class PlaybackController @Inject constructor(
     fun playNext(track: Track) {
         hasUserMutatedQueue = true
         mainScope.launch {
-            if (queueTracks.isEmpty()) {
-                playTracks(listOf(track), startIndex = 0)
-                return@launch
+            queueMutex.withLock {
+                if (queueTracks.isEmpty()) {
+                    queueTracks.add(track)
+                    val snapshot = queueTracks.toList()
+                    _playbackState.update {
+                        it.copy(
+                            currentTrack = track,
+                            queue = snapshot,
+                            currentIndex = 0,
+                            positionMs = 0L,
+                            durationMs = track.durationMs,
+                        )
+                    }
+                    val controller = awaitController()
+                    if (controller != null) {
+                        controller.setMediaItems(
+                            listOf(TrackMediaItemMapper.toMediaItem(track)),
+                            0,
+                            0L,
+                        )
+                        controller.prepare()
+                        controller.play()
+                        syncStateFromPlayer()
+                    }
+                    persistQueue(snapshot, 0, 0L)
+                    return@withLock
+                }
+                val controller = awaitController()
+                val activeIndex = resolveCurrentIndex(controller)
+                val insertIndex = (activeIndex + 1).coerceIn(0, queueTracks.size)
+
+                queueTracks.add(insertIndex, track)
+                controller?.addMediaItem(insertIndex, TrackMediaItemMapper.toMediaItem(track))
+
+                val snapshot = queueTracks.toList()
+                val updatedIndex = resolveCurrentIndex(controller)
+                syncStateFromPlayer()
+                persistQueue(snapshot, updatedIndex, controller?.currentPosition ?: 0L)
             }
-            val controller = awaitController()
-            val activeIndex = resolveCurrentIndex(controller)
-            val insertIndex = (activeIndex + 1).coerceIn(0, queueTracks.size)
-
-            queueTracks.add(insertIndex, track)
-            controller?.addMediaItem(insertIndex, TrackMediaItemMapper.toMediaItem(track))
-
-            val snapshot = queueTracks.toList()
-            val updatedIndex = resolveCurrentIndex(controller)
-            syncStateFromPlayer()
-            persistQueue(snapshot, updatedIndex, controller?.currentPosition ?: 0L)
         }
     }
 
     fun addToQueue(track: Track) {
         hasUserMutatedQueue = true
         mainScope.launch {
-            val controller = awaitController()
-            if (queueTracks.isEmpty()) {
+            queueMutex.withLock {
+                val controller = awaitController()
+                if (queueTracks.isEmpty()) {
+                    queueTracks.add(track)
+                    val snapshot = queueTracks.toList()
+                    if (controller != null) {
+                        controller.setMediaItems(
+                            listOf(TrackMediaItemMapper.toMediaItem(track)),
+                            0,
+                            0L,
+                        )
+                        controller.prepare()
+                    }
+                    _playbackState.update {
+                        it.copy(
+                            currentTrack = track,
+                            queue = snapshot,
+                            currentIndex = 0,
+                            positionMs = 0L,
+                            durationMs = track.durationMs,
+                        )
+                    }
+                    persistQueue(snapshot, 0, 0L)
+                    return@withLock
+                }
+
                 queueTracks.add(track)
+                controller?.addMediaItem(TrackMediaItemMapper.toMediaItem(track))
+
                 val snapshot = queueTracks.toList()
-                if (controller != null) {
-                    controller.setMediaItems(
-                        listOf(TrackMediaItemMapper.toMediaItem(track)),
-                        0,
-                        0L,
-                    )
-                    controller.prepare()
-                }
-                _playbackState.update {
-                    it.copy(
-                        currentTrack = track,
-                        queue = snapshot,
-                        currentIndex = 0,
-                        positionMs = 0L,
-                        durationMs = track.durationMs,
-                    )
-                }
-                persistQueue(snapshot, 0, 0L)
-                return@launch
+                val currentIndex = resolveCurrentIndex(controller)
+                syncStateFromPlayer()
+                persistQueue(snapshot, currentIndex, controller?.currentPosition ?: 0L)
             }
-
-            queueTracks.add(track)
-            controller?.addMediaItem(TrackMediaItemMapper.toMediaItem(track))
-
-            val snapshot = queueTracks.toList()
-            val currentIndex = resolveCurrentIndex(controller)
-            syncStateFromPlayer()
-            persistQueue(snapshot, currentIndex, controller?.currentPosition ?: 0L)
         }
     }
 
     fun moveQueueItem(from: Int, to: Int) {
         hasUserMutatedQueue = true
         mainScope.launch {
-            if (from !in queueTracks.indices || to !in queueTracks.indices || from == to) {
-                return@launch
-            }
-            val moved = queueTracks.removeAt(from)
-            queueTracks.add(to, moved)
+            queueMutex.withLock {
+                if (from !in queueTracks.indices || to !in queueTracks.indices || from == to) {
+                    return@withLock
+                }
+                val moved = queueTracks.removeAt(from)
+                queueTracks.add(to, moved)
 
-            val controller = awaitController()
-            if (controller != null &&
-                from < controller.mediaItemCount &&
-                to < controller.mediaItemCount
-            ) {
-                controller.moveMediaItem(from, to)
-            }
+                val controller = awaitController()
+                if (controller != null &&
+                    from < controller.mediaItemCount &&
+                    to < controller.mediaItemCount
+                ) {
+                    controller.moveMediaItem(from, to)
+                }
 
-            val snapshot = queueTracks.toList()
-            val currentIndex = resolveCurrentIndex(controller)
-            syncStateFromPlayer()
-            persistQueue(snapshot, currentIndex, controller?.currentPosition ?: 0L)
+                val snapshot = queueTracks.toList()
+                val currentIndex = resolveCurrentIndex(controller)
+                syncStateFromPlayer()
+                persistQueue(snapshot, currentIndex, controller?.currentPosition ?: 0L)
+            }
         }
     }
 
     fun removeQueueItem(index: Int) {
         hasUserMutatedQueue = true
         mainScope.launch {
-            if (index !in queueTracks.indices) return@launch
-            if (queueTracks.size == 1) {
-                clearQueue()
-                return@launch
-            }
-            val controller = awaitController()
-            val wasCurrent = index == resolveCurrentIndex(controller)
-            if (wasCurrent) {
-                abLoopController.clear()
-            }
+            queueMutex.withLock {
+                if (index !in queueTracks.indices) return@withLock
+                if (queueTracks.size == 1) {
+                    clearQueueLocked()
+                    return@withLock
+                }
+                val controller = awaitController()
+                val wasCurrent = index == resolveCurrentIndex(controller)
+                if (wasCurrent) {
+                    abLoopController.clear()
+                }
 
-            queueTracks.removeAt(index)
-            if (controller != null && index < controller.mediaItemCount) {
-                controller.removeMediaItem(index)
-            }
+                queueTracks.removeAt(index)
+                if (controller != null && index < controller.mediaItemCount) {
+                    controller.removeMediaItem(index)
+                }
 
-            val snapshot = queueTracks.toList()
-            val currentIndex = resolveCurrentIndex(controller)
-            syncStateFromPlayer()
-            persistQueue(snapshot, currentIndex, controller?.currentPosition ?: 0L)
+                val snapshot = queueTracks.toList()
+                val currentIndex = resolveCurrentIndex(controller)
+                syncStateFromPlayer()
+                persistQueue(snapshot, currentIndex, controller?.currentPosition ?: 0L)
+            }
         }
     }
 
     fun clearQueue() {
         hasUserMutatedQueue = true
+        mainScope.launch {
+            queueMutex.withLock {
+                clearQueueLocked()
+            }
+        }
+    }
+
+    private suspend fun clearQueueLocked() {
         abLoopController.clear()
         sleepTimerManager.cancel()
         stopPositionPolling()
 
-        mainScope.launch {
-            queueTracks.clear()
-            val controller = awaitController()
-            controller?.stop()
-            controller?.clearMediaItems()
+        queueTracks.clear()
+        val controller = awaitController()
+        controller?.stop()
+        controller?.clearMediaItems()
 
-            _playbackState.update {
-                it.copy(
-                    currentTrack = null,
-                    queue = emptyList(),
-                    currentIndex = -1,
-                    isPlaying = false,
-                    positionMs = 0L,
-                    durationMs = 0L,
-                )
-            }
+        _playbackState.update {
+            it.copy(
+                currentTrack = null,
+                queue = emptyList(),
+                currentIndex = -1,
+                isPlaying = false,
+                positionMs = 0L,
+                durationMs = 0L,
+            )
+        }
 
-            withContext(Dispatchers.IO) {
-                runCatching { queueRepository.clearQueue() }
-            }
+        withContext(Dispatchers.IO) {
+            runCatching { queueRepository.clearQueue() }
         }
     }
 
     fun togglePlayPause() {
         mainScope.launch {
-            val controller = awaitController() ?: return@launch
-            if (controller.isPlaying) {
-                controller.pause()
-                persistCurrentPosition()
-            } else if (controller.mediaItemCount > 0) {
-                if (controller.playbackState == Player.STATE_ENDED) {
-                    controller.seekTo(0L)
-                }
-                if (controller.playbackState == Player.STATE_IDLE) {
+            queueMutex.withLock {
+                val controller = awaitController() ?: return@withLock
+                if (controller.isPlaying) {
+                    controller.pause()
+                    persistCurrentPosition()
+                } else if (controller.mediaItemCount > 0) {
+                    if (controller.playbackState == Player.STATE_ENDED) {
+                        controller.seekTo(0L)
+                    }
+                    if (controller.playbackState == Player.STATE_IDLE) {
+                        controller.prepare()
+                    }
+                    controller.play()
+                } else if (queueTracks.isNotEmpty()) {
+                    val state = _playbackState.value
+                    val safeIndex = state.currentIndex.coerceIn(0, queueTracks.lastIndex)
+                    val items = queueTracks.map(TrackMediaItemMapper::toMediaItem)
+                    controller.setMediaItems(items, safeIndex, state.positionMs.coerceAtLeast(0L))
                     controller.prepare()
+                    controller.play()
                 }
-                controller.play()
+                syncStateFromPlayer()
             }
-            syncStateFromPlayer()
         }
     }
 
@@ -457,16 +498,18 @@ class PlaybackController @Inject constructor(
 
     fun skipToQueueIndex(index: Int) {
         mainScope.launch {
-            if (index !in queueTracks.indices) return@launch
-            abLoopController.clear()
-            val controller = awaitController() ?: return@launch
-            if (index < controller.mediaItemCount) {
-                controller.seekToDefaultPosition(index)
-                if (controller.playbackState == Player.STATE_IDLE) {
-                    controller.prepare()
+            queueMutex.withLock {
+                if (index !in queueTracks.indices) return@withLock
+                abLoopController.clear()
+                val controller = awaitController() ?: return@withLock
+                if (index < controller.mediaItemCount) {
+                    controller.seekToDefaultPosition(index)
+                    if (controller.playbackState == Player.STATE_IDLE) {
+                        controller.prepare()
+                    }
+                    controller.play()
+                    syncStateFromPlayer()
                 }
-                controller.play()
-                syncStateFromPlayer()
             }
         }
     }
@@ -511,6 +554,14 @@ class PlaybackController @Inject constructor(
                 ?: _playbackState.value.playbackSpeed
             controller?.playbackParameters = PlaybackParameters(currentSpeed, clampedPitch)
             _playbackState.update { it.copy(playbackPitch = clampedPitch) }
+        }
+    }
+
+    fun resetSpeedAndPitch() {
+        mainScope.launch {
+            val controller = awaitController()
+            controller?.playbackParameters = PlaybackParameters.DEFAULT
+            _playbackState.update { it.copy(playbackSpeed = 1.0f, playbackPitch = 1.0f) }
         }
     }
 
