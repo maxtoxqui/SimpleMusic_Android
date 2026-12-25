@@ -30,14 +30,28 @@ data class MixerFormatCandidate(
 @Singleton
 class UsbLosslessOffloadHelper @Inject constructor() {
 
-    fun findConnectedUsbAudioDevice(audioManager: AudioManager): AudioDeviceInfo? {
+    fun findAllConnectedUsbAudioDevices(audioManager: AudioManager): List<AudioDeviceInfo> {
         return runCatching {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { device ->
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { device ->
                 device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                     device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
                     device.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
             }
-        }.getOrNull()
+        }.getOrDefault(emptyList())
+    }
+
+    fun findConnectedUsbAudioDevice(audioManager: AudioManager): AudioDeviceInfo? {
+        val devices = findAllConnectedUsbAudioDevices(audioManager)
+        if (devices.size <= 1) return devices.firstOrNull()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val bitPerfectDevice = devices.firstOrNull { device ->
+                runCatching { audioManager.getSupportedMixerAttributes(device) }
+                    .getOrDefault(emptyList())
+                    .any { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+            }
+            if (bitPerfectDevice != null) return bitPerfectDevice
+        }
+        return devices.firstOrNull()
     }
 
     fun applyOrClear(
@@ -159,8 +173,10 @@ class UsbLosslessOffloadHelper @Inject constructor() {
         audioManager: AudioManager,
         audioAttributes: AudioAttributes,
     ) {
-        val device = findConnectedUsbAudioDevice(audioManager) ?: return
-        runCatching { audioManager.clearPreferredMixerAttributes(audioAttributes, device) }
+        val devices = findAllConnectedUsbAudioDevices(audioManager)
+        for (device in devices) {
+            runCatching { audioManager.clearPreferredMixerAttributes(audioAttributes, device) }
+        }
     }
 
     companion object {

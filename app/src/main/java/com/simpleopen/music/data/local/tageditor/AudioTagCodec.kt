@@ -117,6 +117,13 @@ object AudioTagCodec {
         r
     }
 
+    private val SUPPORTED_EXTENSIONS = setOf("flac", "mp3", "ogg", "oga", "opus", "m4a", "mp4", "alac", "aac")
+
+    fun isSupportedExtension(extension: String?): Boolean {
+        val ext = extension?.trim()?.lowercase(Locale.US)?.removePrefix(".") ?: return false
+        return ext in SUPPORTED_EXTENSIONS
+    }
+
     fun rewriteTags(
         input: InputStream,
         output: OutputStream,
@@ -855,7 +862,7 @@ object AudioTagCodec {
         if (patch.trackNumber is FieldUpdate.Set) dropTypes += "trkn"
         if (patch.discNumber is FieldUpdate.Set) dropTypes += "disk"
         if (patch.year is FieldUpdate.Set) dropTypes += "\u00A9day"
-        if (patch.genre is FieldUpdate.Set) dropTypes += "\u00A9gen"
+        if (patch.genre is FieldUpdate.Set) dropTypes += setOf("\u00A9gen", "gnre")
         if (patch.coverArt !is CoverArtUpdate.Unchanged) dropTypes += "covr"
 
         val result = existing.filterNot { it.type in dropTypes }.toMutableList()

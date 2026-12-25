@@ -129,6 +129,7 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
 
     private var crossfadeGain: Float = FULL_VOLUME
     private var pendingIncomingCrossfade: Boolean = false
+    private var activeIncomingCrossfade: Boolean = false
 
     private val frameworkMediaAttributes: android.media.AudioAttributes by lazy {
         android.media.AudioAttributes.Builder()
@@ -239,9 +240,11 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && pendingIncomingCrossfade) {
                 pendingIncomingCrossfade = false
-                // Incoming ramp starts automatically inside startCrossfadeTicker()
+                activeIncomingCrossfade = true
+                // Keep crossfadeGain at its low outgoing floor until startCrossfadeTicker ramps it up.
             } else {
                 pendingIncomingCrossfade = false
+                activeIncomingCrossfade = false
                 resetCrossfadeGain()
             }
             pushWidgetUpdate()
@@ -257,6 +260,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             } else {
                 stopPlayTrackerTicker()
                 stopCrossfadeTicker()
+                pendingIncomingCrossfade = false
+                activeIncomingCrossfade = false
                 resetCrossfadeGain()
             }
             pushWidgetUpdate()
@@ -280,6 +285,7 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         ) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 pendingIncomingCrossfade = false
+                activeIncomingCrossfade = false
                 resetCrossfadeGain()
             }
         }
@@ -295,6 +301,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 if (playbackState == Player.STATE_ENDED) {
                     stopPlayTrackerTicker()
                     stopCrossfadeTicker()
+                    pendingIncomingCrossfade = false
+                    activeIncomingCrossfade = false
                     resetCrossfadeGain()
                     val step = playTracker.onTrackEnded()
                     step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
@@ -518,18 +526,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         val result = super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             ACTION_WIDGET_TOGGLE_PLAY_PAUSE -> handleWidgetTogglePlayPause()
-            ACTION_WIDGET_SKIP_NEXT -> {
-                if (exoPlayer.hasNextMediaItem()) {
-                    exoPlayer.seekToNextMediaItem()
-                }
-            }
-            ACTION_WIDGET_SKIP_PREVIOUS -> {
-                if (exoPlayer.hasPreviousMediaItem()) {
-                    exoPlayer.seekToPreviousMediaItem()
-                } else if (exoPlayer.currentPosition > 0L) {
-                    exoPlayer.seekTo(0L)
-                }
-            }
+            ACTION_WIDGET_SKIP_NEXT -> handleWidgetSkip(delta = 1)
+            ACTION_WIDGET_SKIP_PREVIOUS -> handleWidgetSkip(delta = -1)
         }
         return result
     }
@@ -552,11 +550,13 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         stopPlayTrackerTicker()
         stopCrossfadeTicker()
+        pendingIncomingCrossfade = false
+        activeIncomingCrossfade = false
         resetCrossfadeGain()
         playTracker.onStopped()?.let { finalUpdate ->
             scrobbleRepository.onSessionDurationUpdated(finalUpdate, clearSession = true)
         }
-        pushWidgetUpdate(overrideIsPlaying = false)
+        WidgetStateUpdater.markStopped(applicationContext)
         unregisterBluetoothReceiver()
         unregisterAudioDeviceCallback()
         usbLosslessOffloadHelper.clearAll(audioManager, frameworkMediaAttributes)
@@ -580,6 +580,28 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             }
             return
         }
+        restorePersistedQueueAndPlay(indexDelta = 0)
+    }
+
+    private fun handleWidgetSkip(delta: Int) {
+        if (exoPlayer.mediaItemCount > 0) {
+            if (delta > 0) {
+                if (exoPlayer.hasNextMediaItem()) {
+                    exoPlayer.seekToNextMediaItem()
+                }
+            } else {
+                if (exoPlayer.hasPreviousMediaItem()) {
+                    exoPlayer.seekToPreviousMediaItem()
+                } else if (exoPlayer.currentPosition > 0L) {
+                    exoPlayer.seekTo(0L)
+                }
+            }
+            return
+        }
+        restorePersistedQueueAndPlay(indexDelta = delta)
+    }
+
+    private fun restorePersistedQueueAndPlay(indexDelta: Int) {
         serviceScope.launch {
             val restored = withContext(Dispatchers.IO) {
                 runCatching { queueRepository.restoreQueue() }.getOrNull()
@@ -587,7 +609,10 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             if (restored.tracks.isEmpty()) return@launch
             val rawItems = restored.tracks.map(TrackMediaItemMapper::toMediaItem)
             val resolved = withContext(Dispatchers.IO) { resolveMediaItemsOnIo(rawItems) }
-            exoPlayer.setMediaItems(resolved, restored.currentIndex, restored.positionMs)
+            val targetIndex = (restored.currentIndex + indexDelta)
+                .coerceIn(0, resolved.lastIndex)
+            val startPosMs = if (indexDelta == 0) restored.positionMs else 0L
+            exoPlayer.setMediaItems(resolved, targetIndex, startPosMs)
             exoPlayer.prepare()
             if (requestAudioFocus()) {
                 exoPlayer.play()
@@ -617,14 +642,17 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private fun startCrossfadeTicker() {
         if (crossfadeJob?.isActive == true) return
         if (currentCrossfadeSeconds <= 0) {
+            pendingIncomingCrossfade = false
+            activeIncomingCrossfade = false
             resetCrossfadeGain()
             return
         }
         crossfadeJob = serviceScope.launch {
-            var incomingActive = false
             while (isActive) {
                 val fadeSec = currentCrossfadeSeconds
                 if (fadeSec <= 0 || !exoPlayer.isPlaying) {
+                    pendingIncomingCrossfade = false
+                    activeIncomingCrossfade = false
                     resetCrossfadeGain()
                     delay(CROSSFADE_IDLE_MS)
                     continue
@@ -633,15 +661,15 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
                 val positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
 
-                if (pendingIncomingCrossfade && positionMs < halfFadeMs) {
-                    incomingActive = true
-                    crossfadeGain = CrossfadeController.computeIncomingGain(positionMs, halfFadeMs)
-                    applyEffectivePlayerVolume()
-                } else {
-                    if (incomingActive && positionMs >= halfFadeMs) {
-                        incomingActive = false
-                        pendingIncomingCrossfade = false
+                if (activeIncomingCrossfade) {
+                    if (positionMs < halfFadeMs) {
+                        crossfadeGain = CrossfadeController.computeIncomingGain(positionMs, halfFadeMs)
+                        applyEffectivePlayerVolume()
+                    } else {
+                        activeIncomingCrossfade = false
+                        resetCrossfadeGain()
                     }
+                } else {
                     val nextIdx = exoPlayer.nextMediaItemIndex
                     val currentItem = exoPlayer.currentMediaItem
                     val nextItem = if (nextIdx != C.INDEX_UNSET) {
@@ -664,12 +692,17 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                             pendingIncomingCrossfade = true
                             crossfadeGain = CrossfadeController.computeOutgoingGain(remainingMs, halfFadeMs)
                             applyEffectivePlayerVolume()
-                        } else if (crossfadeGain != FULL_VOLUME) {
+                        } else {
+                            pendingIncomingCrossfade = false
+                            if (crossfadeGain != FULL_VOLUME) {
+                                resetCrossfadeGain()
+                            }
+                        }
+                    } else {
+                        pendingIncomingCrossfade = false
+                        if (crossfadeGain != FULL_VOLUME) {
                             resetCrossfadeGain()
                         }
-                    } else if (crossfadeGain != FULL_VOLUME) {
-                        pendingIncomingCrossfade = false
-                        resetCrossfadeGain()
                     }
                 }
                 delay(CROSSFADE_TICK_MS)
