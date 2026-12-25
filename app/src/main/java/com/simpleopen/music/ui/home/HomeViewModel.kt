@@ -215,18 +215,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun saveMixAsPlaylist(mix: SmartMix, name: String, description: String?) {
-        val trackIds = mix.tracks.map { it.id }
-        if (trackIds.isEmpty()) return
-        viewModelScope.launch {
-            playlistRepository.createPlaylist(
-                name = name,
-                description = description,
-                initialTrackIds = trackIds,
-            )
-        }
-    }
-
     fun setOfflineOnlyMode(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setOfflineOnlyMode(enabled)

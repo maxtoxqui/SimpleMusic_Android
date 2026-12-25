@@ -252,10 +252,9 @@ object SmartMixGenerator {
             ((targetSize * 3) / 10).coerceAtLeast(1)
         }
 
-        val chosenSeed = seedTracks
-            .sortedByDescending { it.isFavorite }
-            .shuffled(random)
-            .take(seedQuota)
+        val favoriteSeeds = seedTracks.filter { it.isFavorite }.shuffled(random)
+        val regularSeeds = seedTracks.filterNot { it.isFavorite }.shuffled(random)
+        val chosenSeed = (favoriteSeeds + regularSeeds).take(seedQuota)
         val chosenIds = chosenSeed.map { it.id }.toHashSet()
         val chosenSimilar = orderedSimilarPool
             .filter { it.id !in chosenIds }
@@ -295,8 +294,18 @@ object SmartMixGenerator {
             .filterNot { it.isFavorite || isLossless(it) }
             .shuffled(random)
 
-        val prioritized = (favoritesOrLossless + others).distinctBy { it.id }
-        return buildBlendedMix(prioritized, playHistory, targetSize, random)
+        val priorityQuota = ((targetSize * 7) / 10).coerceAtLeast(1)
+        val selected = (
+            favoritesOrLossless.take(priorityQuota) +
+                others.take((targetSize - minOf(priorityQuota, favoritesOrLossless.size)).coerceAtLeast(0))
+            ).distinctBy { it.id }.toMutableList()
+        if (selected.size < targetSize) {
+            val selectedIds = selected.map { it.id }.toHashSet()
+            selected += favoritesOrLossless
+                .filter { it.id !in selectedIds }
+                .take(targetSize - selected.size)
+        }
+        return spaceByArtist(selected).take(targetSize)
     }
 
     private fun buildBlendedMix(
