@@ -166,7 +166,10 @@ class PlaylistRepository @Inject constructor(
         entries: List<com.simpleopen.music.data.local.db.entity.PlaylistTrackEntity>,
     ): List<Int> {
         if (entries.isEmpty()) return emptyList()
-        val tracksById = trackDao.getByIds(entries.map { it.trackId }.distinct())
+        val tracksById = entries.map { it.trackId }
+            .distinct()
+            .chunked(SQLITE_IN_CHUNK_SIZE)
+            .flatMap { chunk -> trackDao.getByIds(chunk) }
             .associateBy { it.id }
         return entries.indices.filter { idx ->
             val track = tracksById[entries[idx].trackId]
@@ -498,6 +501,7 @@ class PlaylistRepository @Inject constructor(
 
     companion object {
         private const val DEFAULT_PLAYLIST_NAME = "Playlist"
+        private const val SQLITE_IN_CHUNK_SIZE = 450
         private val M3U_EXTENSION_REGEX = Regex("\\.m3u8?$", RegexOption.IGNORE_CASE)
     }
 }

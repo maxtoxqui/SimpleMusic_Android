@@ -11,6 +11,7 @@ import androidx.room.withTransaction
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
@@ -39,6 +40,7 @@ class LocalLibraryScanner @Inject constructor(
     private val trackDao: TrackDao,
     private val albumDao: AlbumDao,
     private val artistDao: ArtistDao,
+    private val playlistDao: PlaylistDao,
     private val preferencesRepository: PreferencesRepository,
 ) {
     private val scanMutex = Mutex()
@@ -102,6 +104,7 @@ class LocalLibraryScanner @Inject constructor(
                     if (allTracks.size != finalTracks.size && normalizedAllTracks.isNotEmpty()) {
                         trackDao.upsertAll(normalizedAllTracks)
                     }
+                    playlistDao.pruneOrphanedPlaylistTracks()
                     albumDao.replaceAll(allAlbums)
                     artistDao.replaceAll(allArtists)
                 }
