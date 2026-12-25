@@ -7,15 +7,16 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
-import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.di.IoDispatcher
 import com.simpleopen.music.domain.model.SidecarWriteResult
 import com.simpleopen.music.domain.model.Track
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -67,7 +68,6 @@ class AndroidEmbeddedLyricsReader @Inject constructor(
 @Singleton
 class AndroidSidecarLrcStore @Inject constructor(
     @ApplicationContext private val context: Context,
-    @Suppress("unused") private val preferencesRepository: PreferencesRepository,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : SidecarLrcStore {
 
@@ -188,11 +188,9 @@ class AndroidSidecarLrcStore @Inject constructor(
                 val id = cursor.getLong(0)
                 val lrcUri = ContentUris.withAppendedId(filesCollection, id)
                 context.contentResolver.openInputStream(lrcUri)?.use { stream ->
-                    val raw = stream.readBytes()
-                    if (raw.size.toLong() <= MAX_LRC_BYTES) {
-                        return@runCatching EmbeddedLyricsExtractor.decodeLyricsBytes(raw)
-                            .takeIf { it.isNotBlank() }
-                    }
+                    val raw = readBoundedBytes(stream, MAX_LRC_BYTES) ?: return@use
+                    return@runCatching EmbeddedLyricsExtractor.decodeLyricsBytes(raw)
+                        .takeIf { it.isNotBlank() }
                 }
             }
         }
@@ -267,19 +265,15 @@ class AndroidSidecarLrcStore @Inject constructor(
         for (perm in persisted) {
             val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(perm.uri) }.getOrNull()
                 ?: continue
-            if (!docId.startsWith(treeDocId)) continue
+            if (!isDocumentInTree(docId, treeDocId)) continue
 
             for (candidateName in listOf("$stem.lrc", "$stem.LRC")) {
                 val siblingDocId = "$parentDocId/$candidateName"
                 val siblingUri = DocumentsContract.buildDocumentUriUsingTree(perm.uri, siblingDocId)
                 val content = runCatching {
                     context.contentResolver.openInputStream(siblingUri)?.use { stream ->
-                        val raw = stream.readBytes()
-                        if (raw.size.toLong() <= MAX_LRC_BYTES) {
-                            EmbeddedLyricsExtractor.decodeLyricsBytes(raw)
-                        } else {
-                            null
-                        }
+                        val raw = readBoundedBytes(stream, MAX_LRC_BYTES) ?: return@use null
+                        EmbeddedLyricsExtractor.decodeLyricsBytes(raw)
                     }
                 }.getOrNull()
                 if (!content.isNullOrBlank()) return@runCatching content
@@ -304,7 +298,7 @@ class AndroidSidecarLrcStore @Inject constructor(
             for (perm in persisted) {
                 val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(perm.uri) }.getOrNull()
                     ?: continue
-                if (!docId.startsWith(treeDocId)) continue
+                if (!isDocumentInTree(docId, treeDocId)) continue
 
                 val parentUri = DocumentsContract.buildDocumentUriUsingTree(perm.uri, parentDocId)
                 val parentDoc = DocumentFile.fromTreeUri(context, perm.uri)
@@ -346,6 +340,26 @@ class AndroidSidecarLrcStore @Inject constructor(
     private fun extractParentDocId(docId: String): String? {
         val lastSlash = docId.lastIndexOf('/')
         return if (lastSlash > 0) docId.substring(0, lastSlash) else null
+    }
+
+    private fun isDocumentInTree(docId: String, treeDocId: String): Boolean {
+        if (docId == treeDocId) return true
+        if (treeDocId.endsWith(":")) return docId.startsWith(treeDocId)
+        return docId.startsWith("$treeDocId/")
+    }
+
+    private fun readBoundedBytes(stream: InputStream, maxBytes: Long): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun isMediaStoreUri(uri: Uri): Boolean =

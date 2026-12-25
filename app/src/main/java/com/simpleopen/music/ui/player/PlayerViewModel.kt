@@ -63,10 +63,12 @@ class PlayerViewModel @Inject constructor(
         currentTrackForLyrics,
         lyricsRefreshTrigger,
     ) { track, refreshEvent ->
-        track to (track != null && refreshEvent?.first == track.id)
-    }.distinctUntilChangedBy { (track, forceRefresh) ->
-        Triple(track?.let { Triple(it.id, it.localUri, it.subsonicSongId) }, forceRefresh, lyricsRefreshTrigger.value?.second ?: 0)
-    }.flatMapLatest { (track, forceRefresh) ->
+        val forceRefresh = track != null && refreshEvent?.first == track.id
+        val refreshToken = if (forceRefresh) refreshEvent?.second ?: 0 else 0
+        Triple(track, forceRefresh, refreshToken)
+    }.distinctUntilChangedBy { (track, forceRefresh, refreshToken) ->
+        Triple(track?.let { Triple(it.id, it.localUri, it.subsonicSongId) }, forceRefresh, refreshToken)
+    }.flatMapLatest { (track, forceRefresh, _) ->
         flow {
             if (track == null) {
                 emit(LyricsUiState.Idle)

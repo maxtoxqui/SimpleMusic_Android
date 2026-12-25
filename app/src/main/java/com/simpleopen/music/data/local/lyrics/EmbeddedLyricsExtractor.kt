@@ -476,24 +476,28 @@ object EmbeddedLyricsExtractor {
             val childStart = (offset + headerSize).toInt()
             val childEnd = (offset + totalSize).toInt()
 
-            when {
+            val found = when {
                 targetType == "udta" && type == "udta" -> {
-                    return findLyricsInMp4Container(data, childStart, childEnd, "meta")
+                    findLyricsInMp4Container(data, childStart, childEnd, "meta")
                 }
                 targetType == "meta" && type == "meta" -> {
                     // `meta` is a FullBox with 4 bytes of version/flags before its child boxes.
                     val metaChildrenStart = childStart + 4
                     if (metaChildrenStart < childEnd) {
-                        return findLyricsInMp4Container(data, metaChildrenStart, childEnd, "ilst")
+                        findLyricsInMp4Container(data, metaChildrenStart, childEnd, "ilst")
+                    } else {
+                        null
                     }
                 }
                 targetType == "ilst" && type == "ilst" -> {
-                    return findLyricsInMp4Container(data, childStart, childEnd, "\u00A9lyr")
+                    findLyricsInMp4Container(data, childStart, childEnd, "\u00A9lyr")
                 }
                 targetType == "\u00A9lyr" && type == "\u00A9lyr" -> {
-                    return findMp4DataBoxText(data, childStart, childEnd)
+                    findMp4DataBoxText(data, childStart, childEnd)
                 }
+                else -> null
             }
+            if (found != null) return found
 
             offset = childEnd
         }

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -276,16 +277,17 @@ private fun LyricsLinesList(
         LrcParser.findActiveLineIndex(parsed, positionMs)
     }
 
-    var lastUserScrollMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    var lastUserScrollMs by remember(result) { mutableLongStateOf(0L) }
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) {
             lastUserScrollMs = System.currentTimeMillis()
         }
     }
 
     // Center active line smoothly when synced and user isn't manually scrolling.
-    LaunchedEffect(activeLineIndex, parsed.isSynced) {
-        if (!parsed.isSynced || activeLineIndex < 0) return@LaunchedEffect
+    LaunchedEffect(activeLineIndex, parsed.isSynced, isUserDragging) {
+        if (!parsed.isSynced || activeLineIndex < 0 || isUserDragging) return@LaunchedEffect
         val elapsedSinceManualScroll = System.currentTimeMillis() - lastUserScrollMs
         if (lastUserScrollMs > 0L && elapsedSinceManualScroll < MANUAL_SCROLL_PAUSE_MS) {
             return@LaunchedEffect
