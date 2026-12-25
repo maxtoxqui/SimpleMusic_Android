@@ -367,4 +367,61 @@ class ArtistProfileResolverTest {
         assertEquals("Fresh bio", result.biography)
         coVerify(exactly = 1) { wiki.fetchArtistBio("Pink Floyd", null, null, "en") }
     }
+
+    @Test
+    fun resolveProfile_partialFailureWithMbidPreservesCachedBioAndTracks() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val mb = mockk<MusicBrainzApiClient>()
+        val wiki = mockk<WikipediaApiClient>()
+        val lb = mockk<ListenBrainzApiClient>()
+        val vault = mockk<CredentialVault>()
+        val prefs = mockk<PreferencesRepository>()
+
+        val staleValid = ArtistProfileCacheEntity(
+            artistId = 1L,
+            normalizedArtistName = "pink floyd",
+            musicBrainzId = "mbid-1",
+            biography = "Previous good bio",
+            bioSource = ArtistBioSource.WIKIPEDIA.name,
+            bioUrl = "https://en.wikipedia.org/wiki/Pink_Floyd",
+            heroImageUrl = "https://img/pf.jpg",
+            countryOrArea = "UK",
+            activeYears = "1965–2014",
+            communityTracksJson = """[{"title":"Time"}]""",
+            similarArtistsJson = """[{"name":"Camel"}]""",
+            fetchedAtEpochMs = 1_000L,
+        )
+        coEvery { cacheDao.getByArtistId(1L) } returns staleValid
+        coEvery { serverDao.getActiveServers() } returns emptyList()
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
+        every { vault.getLastFmApiKey() } returns null
+        // MusicBrainz succeeds with MBID, while Wikipedia & ListenBrainz transiently fail.
+        coEvery { mb.findArtist("Pink Floyd") } returns Result.success(
+            MusicBrainzArtistMatch(mbid = "mbid-1", name = "Pink Floyd", countryOrArea = "UK"),
+        )
+        coEvery { wiki.fetchArtistBio("Pink Floyd", null, null, "en") } returns Result.failure(
+            java.io.IOException("HTTP 503"),
+        )
+        coEvery { lb.getTopRecordingsForArtist("mbid-1", 25) } returns Result.failure(
+            java.io.IOException("HTTP 503"),
+        )
+
+        val result = buildResolver(
+            cacheDao = cacheDao,
+            serverDao = serverDao,
+            mb = mb,
+            wiki = wiki,
+            lb = lb,
+            vault = vault,
+            prefs = prefs,
+            clockMs = { 1_000L + ArtistProfileResolver.CACHE_TTL_MS + 1_000L },
+        ).resolveProfile(sampleArtist, emptyList())
+
+        assertTrue(result.fromCache)
+        assertEquals("Previous good bio", result.biography)
+        assertEquals(listOf("Time"), result.communityTracks.map { it.title })
+        assertEquals(listOf("Camel"), result.similarArtists.map { it.name })
+        coVerify(exactly = 0) { cacheDao.upsert(any()) }
+    }
 }

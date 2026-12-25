@@ -71,7 +71,7 @@ private data class ProfileResolutionState(
 private data class ProfileResolutionRequest(
     val artist: Artist?,
     val tracks: List<Track>,
-    val serverIds: List<Long?>,
+    val serverIds: List<Long>,
     val offlineOnly: Boolean,
     val refreshCount: Int,
 )
@@ -153,7 +153,7 @@ class ArtistDetailViewModel @Inject constructor(
         ProfileResolutionRequest(
             artist = artist,
             tracks = tracks,
-            serverIds = tracks.mapNotNull { it.subsonicServerId }.distinct(),
+            serverIds = tracks.mapNotNull { it.subsonicServerId }.distinct().sorted(),
             offlineOnly = offlineOnly,
             refreshCount = refreshCount,
         )

@@ -345,29 +345,71 @@ class ArtistProfileResolver internal constructor(
             .filter { FuzzyTrackMatcher.normalizeArtistName(it.name) != normalizedTargetArtist }
             .take(MAX_SIMILAR_ARTISTS)
 
+        val cachedProfile = cachedEntity?.toProfileData(fromCache = true, offlineBlocked = false)
+        var fellBackToStaleCache = false
+
+        val finalBio: String?
+        val finalBioSource: ArtistBioSource
+        val finalBioUrl: String?
+        if (resolvedBio != null) {
+            finalBio = resolvedBio
+            finalBioSource = resolvedBioSource
+            finalBioUrl = resolvedBioUrl
+        } else if (anySourceFailed && !cachedProfile?.biography.isNullOrBlank()) {
+            fellBackToStaleCache = true
+            finalBio = cachedProfile?.biography
+            finalBioSource = cachedProfile?.bioSource ?: ArtistBioSource.NONE
+            finalBioUrl = cachedProfile?.bioUrl
+        } else {
+            finalBio = null
+            finalBioSource = ArtistBioSource.NONE
+            finalBioUrl = null
+        }
+
+        val finalTracks = if (resolvedCommunityTracks.isNotEmpty()) {
+            resolvedCommunityTracks
+        } else if (anySourceFailed && !cachedProfile?.communityTracks.isNullOrEmpty()) {
+            fellBackToStaleCache = true
+            cachedProfile?.communityTracks.orEmpty()
+        } else {
+            emptyList()
+        }
+
+        val finalSimilar = if (dedupedSimilar.isNotEmpty()) {
+            dedupedSimilar
+        } else if (anySourceFailed && !cachedProfile?.similarArtists.isNullOrEmpty()) {
+            fellBackToStaleCache = true
+            cachedProfile?.similarArtists.orEmpty()
+        } else {
+            emptyList()
+        }
+
+        val finalHeroImage = wikiHeroImageUrl
+            ?: subsonicImageUrl
+            ?: if (anySourceFailed) cachedProfile?.heroImageUrl else null
+
         val resolved = ArtistProfileData(
             artistId = artist.id,
-            musicBrainzId = musicBrainzId,
-            biography = resolvedBio,
-            bioSource = resolvedBioSource,
-            bioUrl = resolvedBioUrl,
-            heroImageUrl = wikiHeroImageUrl ?: subsonicImageUrl,
-            countryOrArea = countryOrArea,
-            activeYears = activeYears,
-            communityTracks = resolvedCommunityTracks,
-            similarArtists = dedupedSimilar,
-            fromCache = false,
+            musicBrainzId = musicBrainzId ?: if (anySourceFailed) cachedProfile?.musicBrainzId else null,
+            biography = finalBio,
+            bioSource = finalBioSource,
+            bioUrl = finalBioUrl,
+            heroImageUrl = finalHeroImage,
+            countryOrArea = countryOrArea ?: if (anySourceFailed) cachedProfile?.countryOrArea else null,
+            activeYears = activeYears ?: if (anySourceFailed) cachedProfile?.activeYears else null,
+            communityTracks = finalTracks,
+            similarArtists = finalSimilar,
+            fromCache = fellBackToStaleCache,
             offlineBlocked = false,
         )
 
-        val hasAnyContent = resolvedBio != null ||
+        val hasAnyFreshContent = resolvedBio != null ||
             resolvedCommunityTracks.isNotEmpty() ||
             dedupedSimilar.isNotEmpty() ||
             musicBrainzId != null
 
-        // Persist populated results or clean negative results (when no upstream failed).
-        // Never overwrite a valid cached profile with an empty result caused by partial network failure.
-        val shouldPersist = hasAnyContent || (anySourceSucceeded && !anySourceFailed)
+        // Persist fresh results when no cached section had to be preserved due to transient upstream failure.
+        val shouldPersist = !fellBackToStaleCache && (hasAnyFreshContent || (anySourceSucceeded && !anySourceFailed))
         if (shouldPersist) {
             artistProfileCacheDao.upsert(
                 ArtistProfileCacheEntity(
@@ -388,8 +430,8 @@ class ArtistProfileResolver internal constructor(
             return@withContext resolved
         }
 
-        // Network failures with no fresh content: serve stale cache if available rather than blanking UI.
-        cachedEntity?.toProfileData(fromCache = true, offlineBlocked = false) ?: resolved
+        // Transient failure prevented a complete refresh: return merged/stale cached data without resetting TTL.
+        if (fellBackToStaleCache) resolved else cachedProfile ?: resolved
     }
 
     private fun ArtistProfileCacheEntity.hasContent(): Boolean {
