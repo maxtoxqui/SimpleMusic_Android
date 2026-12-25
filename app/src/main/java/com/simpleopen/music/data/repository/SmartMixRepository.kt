@@ -73,7 +73,7 @@ class SmartMixRepository @Inject constructor(
         val unplayedTracks = SmartMixGenerator.generateUnplayedDeepCuts(
             allTracks = allTracks,
             playHistory = playHistory,
-            random = Random(seed + 1L),
+            random = Random(mixSeed(seed, UNPLAYED_ID)),
         )
         if (unplayedTracks.isNotEmpty()) {
             mixes += buildMix(UNPLAYED_ID, SmartMixType.UNPLAYED_DEEP_CUTS, unplayedTracks)
@@ -93,7 +93,7 @@ class SmartMixRepository @Inject constructor(
         val offlineTracks = SmartMixGenerator.generateOfflineOnlyMix(
             allTracks = allTracks,
             playHistory = playHistory,
-            random = Random(seed + 2L),
+            random = Random(mixSeed(seed, OFFLINE_ONLY_ID)),
         )
         if (offlineTracks.isNotEmpty()) {
             mixes += buildMix(OFFLINE_ONLY_ID, SmartMixType.OFFLINE_ONLY, offlineTracks)
@@ -101,16 +101,17 @@ class SmartMixRepository @Inject constructor(
 
         // 6. Top Genre Mixes (up to 3)
         val topGenres = SmartMixGenerator.discoverTopGenres(allTracks, minTracks = 3, maxGenres = 3)
-        topGenres.forEachIndexed { idx, (genre, _) ->
+        topGenres.forEach { (genre, _) ->
+            val genreId = genreMixId(genre)
             val genreTracks = SmartMixGenerator.generateGenreMix(
                 allTracks = allTracks,
                 genre = genre,
                 playHistory = playHistory,
-                random = Random(seed + 10L + idx),
+                random = Random(mixSeed(seed, genreId)),
             )
             if (genreTracks.isNotEmpty()) {
                 mixes += buildMix(
-                    id = genreMixId(genre),
+                    id = genreId,
                     type = SmartMixType.GENRE_MIX,
                     tracks = genreTracks,
                     seedGenre = genre,
@@ -120,16 +121,17 @@ class SmartMixRepository @Inject constructor(
 
         // 7. Top Decade Mixes (up to 2)
         val topDecades = SmartMixGenerator.discoverTopDecades(allTracks, minTracks = 3, maxDecades = 2)
-        topDecades.forEachIndexed { idx, (decade, _) ->
+        topDecades.forEach { (decade, _) ->
+            val decadeId = decadeMixId(decade)
             val decadeTracks = SmartMixGenerator.generateDecadeMix(
                 allTracks = allTracks,
                 decadeStartYear = decade,
                 playHistory = playHistory,
-                random = Random(seed + 20L + idx),
+                random = Random(mixSeed(seed, decadeId)),
             )
             if (decadeTracks.isNotEmpty()) {
                 mixes += buildMix(
-                    id = decadeMixId(decade),
+                    id = decadeId,
                     type = SmartMixType.DECADE_MIX,
                     tracks = decadeTracks,
                     seedDecade = decade,
@@ -155,16 +157,17 @@ class SmartMixRepository @Inject constructor(
                 .mapNotNull { artistDao.getById(it.key)?.toDomain() }
         }
 
-        seedArtists.forEachIndexed { idx, artist ->
+        seedArtists.forEach { artist ->
+            val radioId = artistRadioMixId(artist.id)
             val radioTracks = SmartMixGenerator.generateArtistRadio(
                 seedArtistId = artist.id,
                 allTracks = allTracks,
                 similarArtistIds = loadCachedSimilarArtistIds(artist.id, offlineOnly),
-                random = Random(seed + 30L + idx),
+                random = Random(mixSeed(seed, radioId)),
             )
             if (radioTracks.isNotEmpty()) {
                 mixes += buildMix(
-                    id = artistRadioMixId(artist.id),
+                    id = radioId,
                     type = SmartMixType.ARTIST_RADIO,
                     tracks = radioTracks,
                     seedArtistId = artist.id,
@@ -209,7 +212,7 @@ class SmartMixRepository @Inject constructor(
                 val tracks = SmartMixGenerator.generateUnplayedDeepCuts(
                     allTracks = allTracks,
                     playHistory = playHistory,
-                    random = Random(seed),
+                    random = Random(mixSeed(seed, UNPLAYED_ID)),
                 )
                 buildMix(UNPLAYED_ID, SmartMixType.UNPLAYED_DEEP_CUTS, tracks)
             }
@@ -227,7 +230,7 @@ class SmartMixRepository @Inject constructor(
                 val tracks = SmartMixGenerator.generateOfflineOnlyMix(
                     allTracks = allTracks,
                     playHistory = playHistory,
-                    random = Random(seed),
+                    random = Random(mixSeed(seed, OFFLINE_ONLY_ID)),
                 )
                 buildMix(OFFLINE_ONLY_ID, SmartMixType.OFFLINE_ONLY, tracks)
             }
@@ -238,7 +241,7 @@ class SmartMixRepository @Inject constructor(
                     allTracks = allTracks,
                     genre = genre,
                     playHistory = playHistory,
-                    random = Random(seed),
+                    random = Random(mixSeed(seed, mixId)),
                 )
                 buildMix(mixId, SmartMixType.GENRE_MIX, tracks, seedGenre = genre)
             }
@@ -249,7 +252,7 @@ class SmartMixRepository @Inject constructor(
                     allTracks = allTracks,
                     decadeStartYear = decade,
                     playHistory = playHistory,
-                    random = Random(seed),
+                    random = Random(mixSeed(seed, mixId)),
                 )
                 buildMix(mixId, SmartMixType.DECADE_MIX, tracks, seedDecade = decade)
             }
@@ -269,7 +272,7 @@ class SmartMixRepository @Inject constructor(
                     allTracks = allTracks,
                     remoteSimilarTracks = remoteSimilarTracks,
                     similarArtistIds = similarIds,
-                    random = Random(seed),
+                    random = Random(mixSeed(seed, mixId)),
                 )
                 buildMix(
                     id = mixId,
@@ -391,6 +394,9 @@ class SmartMixRepository @Inject constructor(
         private const val SQLITE_IN_CHUNK_SIZE = 450
 
         fun defaultDailySeed(): Long = LocalDate.now().toEpochDay()
+
+        fun mixSeed(baseSeed: Long, mixId: String): Long =
+            baseSeed xor (mixId.hashCode().toLong() * 31L)
 
         fun genreMixId(genre: String): String =
             GENRE_PREFIX + Base64.getUrlEncoder().withoutPadding()

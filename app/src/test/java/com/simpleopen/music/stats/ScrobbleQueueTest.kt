@@ -17,6 +17,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -189,5 +191,49 @@ class ScrobbleQueueTest {
         coVerify(exactly = 1) { pendingDao.deleteById(2L) }
         coVerify(exactly = 1) { pendingDao.incrementAttempts(3L) }
         coVerify(exactly = 1) { pendingDao.deleteExhausted(ScrobbleRepository.MAX_SCROBBLE_ATTEMPTS) }
+    }
+
+    @Test
+    fun flushPendingScrobbles_serializesConcurrentCallsWithoutDuplicateSubmissions() = runTest(testDispatcher) {
+        val pendingDao = mockk<PendingScrobbleDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val apiClient = mockk<SubsonicApiClient>()
+        val prefs = mockk<PreferencesRepository>()
+
+        val serverEntity = ServerEntity(id = 5L, name = "Nav", remoteUrl = "https://nav.test", username = "u")
+        val server = serverEntity.toDomain()
+        val stored = mutableListOf(
+            PendingScrobbleEntity(id = 1L, trackId = 10L, serverId = 5L, subsonicSongId = "song-1", playedAtEpochMs = 1_000L),
+        )
+
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = false)
+        coEvery { pendingDao.getAll() } answers { stored.toList() }
+        coEvery { pendingDao.count() } answers { stored.size }
+        coEvery { pendingDao.deleteById(any()) } answers {
+            val id = firstArg<Long>()
+            stored.removeAll { it.id == id }
+        }
+        coEvery { serverDao.getById(5L) } returns serverEntity
+        coEvery { apiClient.scrobble(server, "song-1", 1_000L, true) } coAnswers {
+            delay(100L)
+            Result.success(Unit)
+        }
+
+        val repo = buildRepository(
+            pendingScrobbleDao = pendingDao,
+            serverDao = serverDao,
+            subsonicApiClient = apiClient,
+            preferencesRepository = prefs,
+        )
+
+        val first = async { repo.flushPendingScrobbles() }
+        val second = async { repo.flushPendingScrobbles() }
+        val res1 = first.await()
+        val res2 = second.await()
+
+        assertEquals(1, res1.flushed + res2.flushed)
+        assertEquals(0, res1.remaining)
+        assertEquals(0, res2.remaining)
+        coVerify(exactly = 1) { apiClient.scrobble(server, "song-1", 1_000L, true) }
     }
 }

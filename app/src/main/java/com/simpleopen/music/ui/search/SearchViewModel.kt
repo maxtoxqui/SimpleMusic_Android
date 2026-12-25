@@ -3,6 +3,7 @@ package com.simpleopen.music.ui.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.simpleopen.music.audio.PlaybackController
+import com.simpleopen.music.data.local.db.dao.PlayEventDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
@@ -47,6 +48,7 @@ class SearchViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val downloadRepository: DownloadRepository,
     private val smartMixRepository: SmartMixRepository,
+    playEventDao: PlayEventDao,
     preferencesRepository: PreferencesRepository,
     private val playbackController: PlaybackController,
 ) : ViewModel() {
@@ -79,11 +81,14 @@ class SearchViewModel @Inject constructor(
             initialValue = SearchResults(),
         )
 
-    val quickExplore: StateFlow<QuickExploreData> = combine(
-        offlineOnlyMode,
-        libraryRepository.libraryStats(offlineOnly = false).map { it.trackCount }.distinctUntilChanged(),
-    ) { offlineOnly, _ -> offlineOnly }
-        .flatMapLatest { offlineOnly ->
+    private val scopedTrackCountFlow = offlineOnlyMode.flatMapLatest { offlineOnly ->
+        libraryRepository.libraryStats(offlineOnly = offlineOnly)
+            .map { offlineOnly to it.trackCount }
+            .distinctUntilChanged()
+    }
+
+    val quickExplore: StateFlow<QuickExploreData> = scopedTrackCountFlow
+        .flatMapLatest { (offlineOnly, _) ->
             flow {
                 val data = try {
                     smartMixRepository.discoverQuickExplore(offlineOnly)
@@ -98,9 +103,9 @@ class SearchViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QuickExploreData())
 
     val quickMixes: StateFlow<List<SmartMix>> = combine(
-        offlineOnlyMode,
-        libraryRepository.libraryStats(offlineOnly = false).map { it.trackCount }.distinctUntilChanged(),
-    ) { offlineOnly, _ -> offlineOnly }
+        scopedTrackCountFlow,
+        playEventDao.observePlayEventCount().distinctUntilChanged(),
+    ) { (offlineOnly, _), _ -> offlineOnly }
         .flatMapLatest { offlineOnly ->
             flow {
                 val mixes = try {

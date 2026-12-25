@@ -73,14 +73,29 @@ class SmartMixDetailViewModel @Inject constructor(
             }
         }
 
+    private val liveTracksByIdFlow = libraryRepository.tracks(offlineOnly = false)
+        .map { tracks -> tracks.associateBy { it.id } }
+
     val uiState: StateFlow<SmartMixDetailUiState> = combine(
         mixFlow,
+        liveTracksByIdFlow,
         playlistRepository.observePlaylists(),
         playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
         offlineOnlyFlow,
-    ) { (isLoading, mix), playlists, currentTrackId, offlineOnly ->
+    ) { (isLoading, mix), liveTracksById, playlists, currentTrackId, offlineOnly ->
+        val syncedMix = mix?.let { current ->
+            val updatedTracks = current.tracks.mapNotNull { track ->
+                val live = liveTracksById[track.id] ?: track
+                if (offlineOnly && live.localUri.isNullOrBlank() && live.localPath.isNullOrBlank()) {
+                    null
+                } else {
+                    live
+                }
+            }
+            current.copy(tracks = updatedTracks)
+        }
         SmartMixDetailUiState(
-            mix = mix,
+            mix = syncedMix,
             isLoading = isLoading,
             playlists = playlists,
             currentTrackId = currentTrackId,

@@ -153,4 +153,56 @@ class SmartMixGeneratorTest {
         val mix = SmartMixGenerator.generateOfflineOnlyMix(all, random = Random(1))
         assertEquals(setOf(1L, 3L), mix.map { it.id }.toSet())
     }
+
+    @Test
+    fun artistRadio_prioritizesFavoriteSeedTracksOverNonFavorites() {
+        val all = listOf(
+            track(1, artistId = 1, genre = "Jazz", isFavorite = false),
+            track(2, artistId = 1, genre = "Jazz", isFavorite = false),
+            track(3, artistId = 1, genre = "Jazz", isFavorite = false),
+            track(4, artistId = 1, genre = "Jazz", isFavorite = true),
+            track(5, artistId = 2, genre = "Jazz", isFavorite = false),
+            track(6, artistId = 3, genre = "Jazz", isFavorite = false),
+            track(7, artistId = 4, genre = "Jazz", isFavorite = false),
+        )
+        // targetSize = 4 -> seedQuota = max(1, (4 * 3) / 10) = 1 -> must pick favorite track 4
+        val radio = SmartMixGenerator.generateArtistRadio(
+            seedArtistId = 1L,
+            allTracks = all,
+            similarArtistIds = setOf(2L, 3L, 4L),
+            targetSize = 4,
+            random = Random(99),
+        )
+        assertTrue("Expected favorite seed track 4 in radio mix", radio.any { it.id == 4L })
+    }
+
+    @Test
+    fun offlineOnlyMix_prioritizesLosslessAndFavoritesOverLossyNonFavorites() {
+        val losslessTracks = (1L..10L).map {
+            track(it, artistId = it, localUri = "content://media/$it", codec = "FLAC", isFavorite = false)
+        }
+        val lossyTracks = (11L..20L).map {
+            track(it, artistId = it, localUri = "content://media/$it", codec = "MP3", isFavorite = false)
+        }
+        val mix = SmartMixGenerator.generateOfflineOnlyMix(
+            allTracks = losslessTracks + lossyTracks,
+            targetSize = 10,
+            random = Random(42),
+        )
+        assertEquals(10, mix.size)
+        val losslessCount = mix.count { it.codec == "FLAC" }
+        assertEquals(7, losslessCount)
+    }
+
+    @Test
+    fun smartMixRepository_genreIdRoundTripAndDeterministicMixSeed() {
+        val genre = "R&B / Soul (90's)"
+        val mixId = com.simpleopen.music.data.repository.SmartMixRepository.genreMixId(genre)
+        assertEquals(genre, com.simpleopen.music.data.repository.SmartMixRepository.decodeGenreFromMixId(mixId))
+        val seed1 = com.simpleopen.music.data.repository.SmartMixRepository.mixSeed(20000L, mixId)
+        val seed2 = com.simpleopen.music.data.repository.SmartMixRepository.mixSeed(20000L, mixId)
+        val seedNext = com.simpleopen.music.data.repository.SmartMixRepository.mixSeed(20001L, mixId)
+        assertEquals(seed1, seed2)
+        assertTrue(seed1 != seedNext)
+    }
 }

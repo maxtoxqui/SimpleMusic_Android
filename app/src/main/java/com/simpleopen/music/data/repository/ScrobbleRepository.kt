@@ -24,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -79,6 +81,7 @@ class ScrobbleRepository internal constructor(
 
     private val writeScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val sessionEventIds = ConcurrentHashMap<Long, Deferred<Long?>>()
+    private val flushMutex = Mutex()
 
     fun observePendingScrobbleCount(): Flow<Int> = pendingScrobbleDao.observePendingCount()
 
@@ -174,71 +177,73 @@ class ScrobbleRepository internal constructor(
     suspend fun flushPendingScrobbles(
         serverIdFilter: Long? = null,
     ): ScrobbleFlushResult = withContext(ioDispatcher) {
-        if (preferencesRepository.getCurrentPreferences().offlineOnlyMode) {
-            return@withContext ScrobbleFlushResult(
-                flushed = 0,
-                remaining = pendingScrobbleDao.count(),
-                skippedOffline = true,
-            )
-        }
+        flushMutex.withLock {
+            if (preferencesRepository.getCurrentPreferences().offlineOnlyMode) {
+                return@withLock ScrobbleFlushResult(
+                    flushed = 0,
+                    remaining = pendingScrobbleDao.count(),
+                    skippedOffline = true,
+                )
+            }
 
-        val pendingItems = if (serverIdFilter != null) {
-            pendingScrobbleDao.getByServer(serverIdFilter)
-        } else {
-            pendingScrobbleDao.getAll()
-        }
-        if (pendingItems.isEmpty()) {
-            return@withContext ScrobbleFlushResult(
-                flushed = 0,
-                remaining = 0,
+            val pendingItems = if (serverIdFilter != null) {
+                pendingScrobbleDao.getByServer(serverIdFilter)
+            } else {
+                pendingScrobbleDao.getAll()
+            }
+            if (pendingItems.isEmpty()) {
+                return@withLock ScrobbleFlushResult(
+                    flushed = 0,
+                    remaining = 0,
+                    skippedOffline = false,
+                )
+            }
+
+            var flushed = 0
+            val serverCache = HashMap<Long, SubsonicServer?>()
+
+            for (item in pendingItems) {
+                val server = serverCache.getOrPut(item.serverId) {
+                    serverDao.getById(item.serverId)?.toDomain()
+                }
+                if (server == null) {
+                    pendingScrobbleDao.deleteById(item.id)
+                    continue
+                }
+
+                val result = try {
+                    subsonicApiClient.scrobble(
+                        server = server,
+                        songId = item.subsonicSongId,
+                        playedAtEpochMs = item.playedAtEpochMs,
+                        submission = true,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+
+                if (result.isSuccess) {
+                    pendingScrobbleDao.deleteById(item.id)
+                    flushed++
+                } else {
+                    val err = result.exceptionOrNull()
+                    if (err is SubsonicApiException && err.errorCode == SUBSONIC_ERROR_DATA_NOT_FOUND) {
+                        pendingScrobbleDao.deleteById(item.id)
+                    } else {
+                        pendingScrobbleDao.incrementAttempts(item.id)
+                    }
+                }
+            }
+
+            pendingScrobbleDao.deleteExhausted(MAX_SCROBBLE_ATTEMPTS)
+            ScrobbleFlushResult(
+                flushed = flushed,
+                remaining = pendingScrobbleDao.count(),
                 skippedOffline = false,
             )
         }
-
-        var flushed = 0
-        val serverCache = HashMap<Long, SubsonicServer?>()
-
-        for (item in pendingItems) {
-            val server = serverCache.getOrPut(item.serverId) {
-                serverDao.getById(item.serverId)?.toDomain()
-            }
-            if (server == null) {
-                pendingScrobbleDao.deleteById(item.id)
-                continue
-            }
-
-            val result = try {
-                subsonicApiClient.scrobble(
-                    server = server,
-                    songId = item.subsonicSongId,
-                    playedAtEpochMs = item.playedAtEpochMs,
-                    submission = true,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                Result.failure(t)
-            }
-
-            if (result.isSuccess) {
-                pendingScrobbleDao.deleteById(item.id)
-                flushed++
-            } else {
-                val err = result.exceptionOrNull()
-                if (err is SubsonicApiException && err.errorCode == SUBSONIC_ERROR_DATA_NOT_FOUND) {
-                    pendingScrobbleDao.deleteById(item.id)
-                } else {
-                    pendingScrobbleDao.incrementAttempts(item.id)
-                }
-            }
-        }
-
-        pendingScrobbleDao.deleteExhausted(MAX_SCROBBLE_ATTEMPTS)
-        ScrobbleFlushResult(
-            flushed = flushed,
-            remaining = pendingScrobbleDao.count(),
-            skippedOffline = false,
-        )
     }
 
     companion object {
