@@ -502,4 +502,71 @@
     <string name="search_explore_genres">Explore by Genre</string>
     <string name="search_explore_decades">Explore by Decade</string>
     <string name="search_explore_mixes">Quick Mixes</string>
+
+    <!-- M6: Tag Editor -->
+    <string name="tag_editor_action">Edit tags</string>
+    <string name="tag_editor_title">Edit Tags</string>
+    <string name="tag_editor_batch_title">Edit Album Tags</string>
+    <string name="tag_editor_batch_subtitle">Editing %1$d local files. Only modified fields will be updated.</string>
+    <string name="tag_editor_local_override_note">Downloaded server files stay overridden locally so future server syncs preserve your edits.</string>
+    <string name="tag_editor_mixed_values">Mixed values</string>
+    <string name="tag_editor_field_title">Title</string>
+    <string name="tag_editor_field_artist">Artist</string>
+    <string name="tag_editor_field_album">Album</string>
+    <string name="tag_editor_field_album_artist">Album artist</string>
+    <string name="tag_editor_field_track_number">Track #</string>
+    <string name="tag_editor_field_disc_number">Disc #</string>
+    <string name="tag_editor_field_year">Year</string>
+    <string name="tag_editor_field_genre">Genre</string>
+    <string name="tag_editor_cover_cd">Cover art preview</string>
+    <string name="tag_editor_change_cover">Change cover</string>
+    <string name="tag_editor_remove_cover">Remove cover</string>
+    <string name="tag_editor_saved_success">Updated tags for %1$d track(s)</string>
+    <string name="tag_editor_saved_db_only">Saved local overrides for %1$d track(s) (file unchanged)</string>
+    <string name="tag_editor_error">Could not save tags: %1$s</string>
+    <string name="tag_editor_no_local_files">Only local or downloaded files can be edited.</string>
+    <string name="tag_editor_permission_title">Folder Write Access Needed</string>
+    <string name="tag_editor_permission_message">Grant write access to your music folder to write tags into audio files, or save changes as local library overrides only.</string>
+    <string name="tag_editor_grant_folder">Grant folder</string>
+    <string name="tag_editor_save_local_only">Local override only</string>
+
+    <!-- M6: Backup & Restore -->
+    <string name="settings_section_backup">Backup &amp; Restore</string>
+    <string name="settings_backup_note">Exports preferences, scanner filters, favorites, playlists, and listening stats to a local .zip archive. Server passwords and API keys are never included.</string>
+    <string name="settings_backup_export">Export backup (.zip)</string>
+    <string name="settings_backup_import">Restore backup (.zip)</string>
+    <string name="settings_backup_export_success">Backup saved (%1$d playlists, %2$d favorites, %3$d plays)</string>
+    <string name="settings_backup_export_error">Backup failed: %1$s</string>
+    <string name="settings_backup_restore_title">Restore Backup?</string>
+    <string name="settings_backup_restore_message">Restores settings, favorites, non-duplicate playlists, and listening history from the selected archive.</string>
+    <string name="settings_backup_restore_confirm">Restore</string>
+    <string name="settings_backup_restore_success">Restored %1$d playlists, %2$d favorites, %3$d plays</string>
+    <string name="settings_backup_restore_error">Restore failed: %1$s</string>
+
+    <!-- M6: Crossfade, Dynamic Theme & USB Offload -->
+    <string name="settings_dynamic_color">Dynamic color (Material You)</string>
+    <string name="settings_dynamic_color_subtitle">Use wallpaper palette on Android 12+</string>
+    <string name="settings_dynamic_color_unsupported">Requires Android 12 or newer</string>
+    <string name="settings_album_art_theme">Album art dynamic theme</string>
+    <string name="settings_album_art_theme_subtitle">Adapt accents from the playing track (keeps pure black in AMOLED mode)</string>
+    <string name="settings_crossfade">Crossfade (mixes &amp; playlists)</string>
+    <string name="settings_crossfade_off">Off</string>
+    <string name="settings_crossfade_seconds">%1$ds</string>
+    <string name="settings_crossfade_subtitle">Smoothly blends mixes and shuffled queues while preserving gapless album playback.</string>
+    <string name="settings_usb_bit_perfect">USB DAC bit-perfect output</string>
+    <string name="settings_usb_bit_perfect_requires_api34">Requires Android 14 (API 34) or newer</string>
+    <string name="settings_usb_bit_perfect_no_device">No USB audio device connected</string>
+    <string name="settings_usb_bit_perfect_unsupported">Connected USB device (%1$s) does not report bit-perfect mode</string>
+    <string name="settings_usb_bit_perfect_active">Active on %1$s</string>
+    <string name="settings_usb_bit_perfect_ready">Ready for %1$s</string>
+
+    <!-- M6: About Source Code -->
+    <string name="settings_about_source_code">Source code on GitHub</string>
+    <string name="settings_about_source_url">https://github.com/maxtoxqui/SimpleMusic_Android</string>
+
+    <!-- M6: Home Screen Widget -->
+    <string name="widget_description">Control Simple Music playback and view current track info from your home screen.</string>
+    <string name="widget_idle_title">Simple Music</string>
+    <string name="widget_idle_subtitle">Tap to open player</string>
 </resources>
+

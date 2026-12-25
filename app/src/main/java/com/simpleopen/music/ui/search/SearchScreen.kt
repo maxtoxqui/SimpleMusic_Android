@@ -72,6 +72,7 @@ fun SearchScreen(
     onOpenArtist: (Long) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenMix: (String) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SearchViewModel = hiltViewModel(),
@@ -393,6 +394,7 @@ fun SearchScreen(
                                     viewModel.removeDownload(track.id)
                                     onShowMessage(downloadDeletedMsg)
                                 },
+                                onEditTags = { onEditTrackTags(track.id) },
                             )
                         }
                     }

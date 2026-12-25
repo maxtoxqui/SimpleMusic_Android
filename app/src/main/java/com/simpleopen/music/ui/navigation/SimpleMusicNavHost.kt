@@ -62,6 +62,7 @@ import com.simpleopen.music.ui.settings.ServersScreen
 import com.simpleopen.music.ui.settings.SettingsScreen
 import com.simpleopen.music.ui.settings.StorageScreen
 import com.simpleopen.music.ui.stats.StatsScreen
+import com.simpleopen.music.ui.tageditor.TagEditorScreen
 import kotlinx.coroutines.launch
 
 private data class TopLevelDestination(
@@ -115,9 +116,15 @@ fun SimpleMusicAppRoot(
         }
     }
 
-    val isSettingsRoute = currentRoute in setOf(Routes.SETTINGS, Routes.SERVERS, Routes.STORAGE)
+    val isUtilityRoute = currentRoute in setOf(
+        Routes.SETTINGS,
+        Routes.SERVERS,
+        Routes.STORAGE,
+        Routes.TAG_EDITOR_TRACK,
+        Routes.TAG_EDITOR_ALBUM,
+    )
     val showBottomNavBar = currentRoute in setOf(Routes.HOME, Routes.LIBRARY, Routes.SEARCH)
-    val showMiniPlayer = !isSettingsRoute && hasActiveTrack
+    val showMiniPlayer = !isUtilityRoute && hasActiveTrack
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -195,6 +202,7 @@ fun SimpleMusicAppRoot(
                         onOpenNowPlaying = { isNowPlayingOpen = true },
                         onOpenStats = { navController.navigate(Routes.STATS) },
                         onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -205,6 +213,7 @@ fun SimpleMusicAppRoot(
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
                         onOpenPlaylist = { playlistId -> navController.navigate(Routes.playlistDetail(playlistId)) },
                         onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -215,6 +224,7 @@ fun SimpleMusicAppRoot(
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
                         onOpenPlaylist = { playlistId -> navController.navigate(Routes.playlistDetail(playlistId)) },
                         onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -228,6 +238,8 @@ fun SimpleMusicAppRoot(
                     AlbumDetailScreen(
                         onBack = { navController.popBackStack() },
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onEditAlbumTags = { albumId -> navController.navigate(Routes.tagEditorAlbum(albumId)) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -245,6 +257,7 @@ fun SimpleMusicAppRoot(
                             navController.navigate(Routes.artistDetail(nextArtistId))
                         },
                         onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -269,6 +282,7 @@ fun SimpleMusicAppRoot(
                         onBack = { navController.popBackStack() },
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -278,6 +292,7 @@ fun SimpleMusicAppRoot(
                         onBack = { navController.popBackStack() },
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onEditTrackTags = { trackId -> navController.navigate(Routes.tagEditorTrack(trackId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -289,6 +304,30 @@ fun SimpleMusicAppRoot(
                     ),
                 ) {
                     PlaylistDetailScreen(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = showMessage,
+                    )
+                }
+
+                composable(
+                    route = Routes.TAG_EDITOR_TRACK,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_TAG_TRACK_ID) { type = NavType.LongType },
+                    ),
+                ) {
+                    TagEditorScreen(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = showMessage,
+                    )
+                }
+
+                composable(
+                    route = Routes.TAG_EDITOR_ALBUM,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_TAG_ALBUM_ID) { type = NavType.LongType },
+                    ),
+                ) {
+                    TagEditorScreen(
                         onBack = { navController.popBackStack() },
                         onShowMessage = showMessage,
                     )
@@ -361,6 +400,12 @@ fun SimpleMusicAppRoot(
                 },
                 onGoToAlbum = { albumId ->
                     navController.navigate(Routes.albumDetail(albumId)) {
+                        launchSingleTop = true
+                    }
+                },
+                onEditTrackTags = { trackId ->
+                    isNowPlayingOpen = false
+                    navController.navigate(Routes.tagEditorTrack(trackId)) {
                         launchSingleTop = true
                     }
                 },

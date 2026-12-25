@@ -240,6 +240,9 @@ interface PlayEventDao {
     @Query("SELECT COUNT(*) FROM play_events")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM play_events ORDER BY playedAtEpochMs ASC, id ASC")
+    suspend fun getAll(): List<PlayEventEntity>
+
     @Query("DELETE FROM play_events")
     suspend fun deleteAll()
 }

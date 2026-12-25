@@ -59,6 +59,7 @@ fun SmartMixDetailScreen(
     onBack: () -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SmartMixDetailViewModel = hiltViewModel(),
@@ -269,6 +270,7 @@ fun SmartMixDetailScreen(
                                 viewModel.removeDownload(track.id)
                                 onShowMessage(downloadDeletedMsg)
                             },
+                            onEditTags = { onEditTrackTags(track.id) },
                         )
                     }
                 }

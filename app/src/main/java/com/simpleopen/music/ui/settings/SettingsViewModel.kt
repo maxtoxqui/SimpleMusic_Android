@@ -1,7 +1,16 @@
 package com.simpleopen.music.ui.settings
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.simpleopen.music.audio.UsbDacStatus
+import com.simpleopen.music.audio.UsbLosslessOffloadHelper
+import com.simpleopen.music.data.local.backup.BackupManifest
+import com.simpleopen.music.data.local.backup.BackupRestoreManager
+import com.simpleopen.music.data.local.backup.BackupRestoreResult
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.remote.subsonic.CredentialVault
 import com.simpleopen.music.data.repository.LibraryRepository
@@ -14,6 +23,7 @@ import com.simpleopen.music.simpleopen.i18n.AppLanguage
 import com.simpleopen.music.simpleopen.i18n.LocaleManager
 import com.simpleopen.music.simpleopen.theme.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,11 +36,20 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val preferencesRepository: PreferencesRepository,
     private val libraryRepository: LibraryRepository,
     private val credentialVault: CredentialVault,
+    private val backupRestoreManager: BackupRestoreManager,
+    private val usbLosslessOffloadHelper: UsbLosslessOffloadHelper,
     serverRepository: ServerRepository,
 ) : ViewModel() {
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mediaAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
 
     val preferences: StateFlow<AppPreferences> = preferencesRepository.preferences
         .stateIn(
@@ -51,12 +70,28 @@ class SettingsViewModel @Inject constructor(
     private val _hasLastFmApiKey = MutableStateFlow(false)
     val hasLastFmApiKey: StateFlow<Boolean> = _hasLastFmApiKey.asStateFlow()
 
+    private val _usbDacStatus = MutableStateFlow(UsbDacStatus(isApiSupported = false))
+    val usbDacStatus: StateFlow<UsbDacStatus> = _usbDacStatus.asStateFlow()
+
+    private val _isBackupBusy = MutableStateFlow(false)
+    val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
+
     init {
         viewModelScope.launch {
             _hasLastFmApiKey.value = withContext(Dispatchers.IO) {
                 runCatching { credentialVault.hasLastFmApiKey() }.getOrDefault(false)
             }
+            val currentPrefs = preferencesRepository.getCurrentPreferences()
+            refreshUsbStatus(currentPrefs.usbBitPerfectEnabled)
         }
+    }
+
+    fun refreshUsbStatus(enabled: Boolean = preferences.value.usbBitPerfectEnabled) {
+        _usbDacStatus.value = usbLosslessOffloadHelper.queryStatus(
+            audioManager = audioManager,
+            audioAttributes = mediaAttributes,
+            enabled = enabled,
+        )
     }
 
     fun saveLastFmApiKey(apiKey: String) {
@@ -93,6 +128,58 @@ class SettingsViewModel @Inject constructor(
     fun setThemeMode(themeMode: ThemeMode) {
         viewModelScope.launch {
             preferencesRepository.setThemeMode(themeMode)
+        }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDynamicColor(enabled)
+        }
+    }
+
+    fun setAlbumArtTheme(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAlbumArtTheme(enabled)
+        }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        viewModelScope.launch {
+            preferencesRepository.setCrossfadeSeconds(seconds)
+        }
+    }
+
+    fun setUsbBitPerfectEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setUsbBitPerfectEnabled(enabled)
+            refreshUsbStatus(enabled)
+        }
+    }
+
+    fun exportBackup(uri: Uri, onResult: (Result<BackupManifest>) -> Unit) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            try {
+                onResult(backupRestoreManager.exportBackupToUri(uri))
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri, onResult: (Result<BackupRestoreResult>) -> Unit) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            try {
+                val res = backupRestoreManager.importBackupFromUri(uri)
+                val prefs = preferencesRepository.getCurrentPreferences()
+                refreshUsbStatus(prefs.usbBitPerfectEnabled)
+                onResult(res)
+            } finally {
+                _isBackupBusy.value = false
+            }
         }
     }
 

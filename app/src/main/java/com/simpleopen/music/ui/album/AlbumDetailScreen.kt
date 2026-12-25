@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -65,6 +66,8 @@ import com.simpleopen.music.ui.playlist.AddToPlaylistSheet
 fun AlbumDetailScreen(
     onBack: () -> Unit,
     onOpenArtist: (Long) -> Unit,
+    onEditAlbumTags: (Long) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AlbumDetailViewModel = hiltViewModel(),
@@ -83,6 +86,7 @@ fun AlbumDetailScreen(
 
     val distinctDiscs = tracks.mapNotNull { it.discNumber?.takeIf { d -> d > 0 } }.distinct()
     val showDiscHeaders = distinctDiscs.size > 1
+    val hasLocalEditableTracks = tracks.any { !it.localUri.isNullOrBlank() || !it.localPath.isNullOrBlank() }
 
     val remoteTracks = tracks.filter { !it.subsonicSongId.isNullOrBlank() }
     val hasDownloadableTracks = remoteTracks.any {
@@ -114,6 +118,16 @@ fun AlbumDetailScreen(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
                         )
+                    }
+                },
+                actions = {
+                    if (album != null && hasLocalEditableTracks) {
+                        IconButton(onClick = { onEditAlbumTags(album.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.tag_editor_batch_title),
+                            )
+                        }
                     }
                 },
             )
@@ -338,6 +352,7 @@ fun AlbumDetailScreen(
                         viewModel.removeDownload(track.id)
                         onShowMessage(downloadDeletedMsg)
                     },
+                    onEditTags = { onEditTrackTags(track.id) },
                 )
             }
         }

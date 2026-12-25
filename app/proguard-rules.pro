@@ -11,3 +11,13 @@
 
 # Preserve Kotlin metadata for reflection/DI where required
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Keep kotlinx.serialization Backup/Restore models
+-keep @kotlinx.serialization.Serializable class com.simpleopen.music.data.local.backup.** { *; }
+-keepclassmembers class com.simpleopen.music.data.local.backup.** {
+    *** Companion;
+}
+
+# Keep Jetpack Glance widget receiver & action callback
+-keep class com.simpleopen.music.ui.widget.SimpleMusicWidgetReceiver { *; }
+-keep class com.simpleopen.music.ui.widget.WidgetPlaybackActionCallback { *; }

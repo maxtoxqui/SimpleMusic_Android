@@ -9,12 +9,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -38,9 +42,11 @@ import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
+import com.simpleopen.music.data.repository.QueueRepository
 import com.simpleopen.music.data.repository.ScrobbleRepository
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
+import com.simpleopen.music.ui.widget.WidgetStateUpdater
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,8 +67,9 @@ import javax.inject.Inject
  * Foreground [MediaLibraryService] hosting ExoPlayer with the FOSS FFmpeg audio extension,
  * float-PCM [ReplayGainAudioProcessor], Media3 LRU stream cache (bypassed for local files),
  * local-first + Wi-Fi/Cellular Subsonic stream resolution, configurable audio focus (Duck vs.
- * Pause), noisy-output handling, optional Bluetooth reconnect auto-resume, and a
- * [MediaLibrarySession] ready for lock-screen, notification, AVRCP, and Android Auto.
+ * Pause), optional Bluetooth reconnect auto-resume, smart equal-power crossfade, Android 14+
+ * USB DAC bit-perfect routing, Jetpack Glance widget sync, and a [MediaLibrarySession] ready
+ * for lock-screen, notification, AVRCP, and Android Auto.
  */
 @AndroidEntryPoint
 @OptIn(UnstableApi::class)
@@ -89,6 +96,12 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     @Inject
     lateinit var scrobbleRepository: ScrobbleRepository
 
+    @Inject
+    lateinit var queueRepository: QueueRepository
+
+    @Inject
+    lateinit var usbLosslessOffloadHelper: UsbLosslessOffloadHelper
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var exoPlayer: ExoPlayer
@@ -98,10 +111,13 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
 
     private val playTracker = PlayTracker()
     private var playTrackerTickerJob: Job? = null
+    private var crossfadeJob: Job? = null
 
     private var currentReplayGainMode: ReplayGainMode = ReplayGainMode.OFF
     private var currentAudioFocusPolicy: AudioFocusPolicy = AudioFocusPolicy.PAUSE
     private var autoResumeOnBluetooth: Boolean = false
+    private var currentCrossfadeSeconds: Int = 0
+    private var usbBitPerfectEnabled: Boolean = false
     private var lastOfflineOnlyMode: Boolean? = null
 
     private var activeFocusRequest: AudioFocusRequest? = null
@@ -109,14 +125,35 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private var pausedForTransientFocusLoss: Boolean = false
     private var isDucked: Boolean = false
     private var bluetoothReceiverRegistered: Boolean = false
+    private var audioDeviceCallbackRegistered: Boolean = false
+
+    private var crossfadeGain: Float = FULL_VOLUME
+    private var pendingIncomingCrossfade: Boolean = false
+
+    private val frameworkMediaAttributes: android.media.AudioAttributes by lazy {
+        android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshUsbBitPerfectOutput()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshUsbBitPerfectOutput()
+        }
+    }
 
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
                 if (isDucked) {
-                    exoPlayer.volume = FULL_VOLUME
                     isDucked = false
+                    applyEffectivePlayerVolume()
                 }
                 if (pausedForTransientFocusLoss) {
                     pausedForTransientFocusLoss = false
@@ -128,8 +165,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 when (currentAudioFocusPolicy) {
                     AudioFocusPolicy.DUCK -> {
                         if (exoPlayer.isPlaying) {
-                            exoPlayer.volume = DUCK_VOLUME
                             isDucked = true
+                            applyEffectivePlayerVolume()
                         }
                     }
 
@@ -153,8 +190,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 hasAudioFocus = false
                 pausedForTransientFocusLoss = false
                 if (isDucked) {
-                    exoPlayer.volume = FULL_VOLUME
                     isDucked = false
+                    applyEffectivePlayerVolume()
                 }
                 exoPlayer.pause()
                 abandonAudioFocus()
@@ -187,6 +224,7 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             applyReplayGainForMediaItem(mediaItem)
+            refreshUsbBitPerfectOutput(mediaItem)
             val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
             val forceNewSession = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT ||
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
@@ -199,6 +237,14 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             if (finalUpdate != null) {
                 scrobbleRepository.onSessionDurationUpdated(finalUpdate, clearSession = true)
             }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && pendingIncomingCrossfade) {
+                pendingIncomingCrossfade = false
+                // Incoming ramp starts automatically inside startCrossfadeTicker()
+            } else {
+                pendingIncomingCrossfade = false
+                resetCrossfadeGain()
+            }
+            pushWidgetUpdate()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -207,9 +253,13 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             step.durationUpdate?.let { scrobbleRepository.onSessionDurationUpdated(it) }
             if (isPlaying) {
                 startPlayTrackerTicker()
+                startCrossfadeTicker()
             } else {
                 stopPlayTrackerTicker()
+                stopCrossfadeTicker()
+                resetCrossfadeGain()
             }
+            pushWidgetUpdate()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -223,6 +273,17 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                pendingIncomingCrossfade = false
+                resetCrossfadeGain()
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
                 val durationMs = exoPlayer.duration
@@ -233,11 +294,14 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
                 if (playbackState == Player.STATE_ENDED) {
                     stopPlayTrackerTicker()
+                    stopCrossfadeTicker()
+                    resetCrossfadeGain()
                     val step = playTracker.onTrackEnded()
                     step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
                     step.durationUpdate?.let {
                         scrobbleRepository.onSessionDurationUpdated(it, clearSession = true)
                     }
+                    pushWidgetUpdate(overrideIsPlaying = false)
                 }
                 if (!pausedForTransientFocusLoss) {
                     abandonAudioFocus()
@@ -446,7 +510,28 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         mediaLibrarySession = sessionBuilder.build()
 
         registerBluetoothReceiver()
+        registerAudioDeviceCallback()
         observePreferences()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            ACTION_WIDGET_TOGGLE_PLAY_PAUSE -> handleWidgetTogglePlayPause()
+            ACTION_WIDGET_SKIP_NEXT -> {
+                if (exoPlayer.hasNextMediaItem()) {
+                    exoPlayer.seekToNextMediaItem()
+                }
+            }
+            ACTION_WIDGET_SKIP_PREVIOUS -> {
+                if (exoPlayer.hasPreviousMediaItem()) {
+                    exoPlayer.seekToPreviousMediaItem()
+                } else if (exoPlayer.currentPosition > 0L) {
+                    exoPlayer.seekTo(0L)
+                }
+            }
+        }
+        return result
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -466,10 +551,15 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         stopPlayTrackerTicker()
+        stopCrossfadeTicker()
+        resetCrossfadeGain()
         playTracker.onStopped()?.let { finalUpdate ->
             scrobbleRepository.onSessionDurationUpdated(finalUpdate, clearSession = true)
         }
+        pushWidgetUpdate(overrideIsPlaying = false)
         unregisterBluetoothReceiver()
+        unregisterAudioDeviceCallback()
+        usbLosslessOffloadHelper.clearAll(audioManager, frameworkMediaAttributes)
         abandonAudioFocus()
         serviceScope.cancel()
         exoPlayer.removeListener(playerListener)
@@ -477,6 +567,33 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         mediaLibrarySession = null
         exoPlayer.release()
         super.onDestroy()
+    }
+
+    private fun handleWidgetTogglePlayPause() {
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+            return
+        }
+        if (exoPlayer.mediaItemCount > 0) {
+            if (requestAudioFocus()) {
+                exoPlayer.play()
+            }
+            return
+        }
+        serviceScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                runCatching { queueRepository.restoreQueue() }.getOrNull()
+            } ?: return@launch
+            if (restored.tracks.isEmpty()) return@launch
+            val rawItems = restored.tracks.map(TrackMediaItemMapper::toMediaItem)
+            val resolved = withContext(Dispatchers.IO) { resolveMediaItemsOnIo(rawItems) }
+            exoPlayer.setMediaItems(resolved, restored.currentIndex, restored.positionMs)
+            exoPlayer.prepare()
+            if (requestAudioFocus()) {
+                exoPlayer.play()
+            }
+            pushWidgetUpdate(overrideIsPlaying = true)
+        }
     }
 
     private fun startPlayTrackerTicker() {
@@ -497,16 +614,103 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         playTrackerTickerJob = null
     }
 
+    private fun startCrossfadeTicker() {
+        if (crossfadeJob?.isActive == true) return
+        if (currentCrossfadeSeconds <= 0) {
+            resetCrossfadeGain()
+            return
+        }
+        crossfadeJob = serviceScope.launch {
+            var incomingActive = false
+            while (isActive) {
+                val fadeSec = currentCrossfadeSeconds
+                if (fadeSec <= 0 || !exoPlayer.isPlaying) {
+                    resetCrossfadeGain()
+                    delay(CROSSFADE_IDLE_MS)
+                    continue
+                }
+                val halfFadeMs = (fadeSec * 1_000L) / 2L
+                val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                val positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+
+                if (pendingIncomingCrossfade && positionMs < halfFadeMs) {
+                    incomingActive = true
+                    crossfadeGain = CrossfadeController.computeIncomingGain(positionMs, halfFadeMs)
+                    applyEffectivePlayerVolume()
+                } else {
+                    if (incomingActive && positionMs >= halfFadeMs) {
+                        incomingActive = false
+                        pendingIncomingCrossfade = false
+                    }
+                    val nextIdx = exoPlayer.nextMediaItemIndex
+                    val currentItem = exoPlayer.currentMediaItem
+                    val nextItem = if (nextIdx != C.INDEX_UNSET) {
+                        runCatching { exoPlayer.getMediaItemAt(nextIdx) }.getOrNull()
+                    } else {
+                        null
+                    }
+                    val shouldFade = CrossfadeController.shouldApplyCrossfade(
+                        crossfadeSeconds = fadeSec,
+                        currentAlbumId = TrackMediaItemMapper.extractAlbumId(currentItem),
+                        nextAlbumId = nextItem?.let(TrackMediaItemMapper::extractAlbumId),
+                        currentDurationMs = durationMs,
+                        nextDurationMs = 0L,
+                        isShuffleEnabled = exoPlayer.shuffleModeEnabled,
+                        repeatMode = exoPlayer.repeatMode,
+                    )
+                    if (shouldFade && durationMs > 0L) {
+                        val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+                        if (remainingMs in 0..halfFadeMs) {
+                            pendingIncomingCrossfade = true
+                            crossfadeGain = CrossfadeController.computeOutgoingGain(remainingMs, halfFadeMs)
+                            applyEffectivePlayerVolume()
+                        } else if (crossfadeGain != FULL_VOLUME) {
+                            resetCrossfadeGain()
+                        }
+                    } else if (crossfadeGain != FULL_VOLUME) {
+                        pendingIncomingCrossfade = false
+                        resetCrossfadeGain()
+                    }
+                }
+                delay(CROSSFADE_TICK_MS)
+            }
+        }
+    }
+
+    private fun stopCrossfadeTicker() {
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+    }
+
+    private fun resetCrossfadeGain() {
+        if (crossfadeGain != FULL_VOLUME) {
+            crossfadeGain = FULL_VOLUME
+            applyEffectivePlayerVolume()
+        }
+    }
+
+    private fun applyEffectivePlayerVolume() {
+        exoPlayer.volume = CrossfadeController.effectivePlayerVolume(
+            envelopeGain = crossfadeGain,
+            isDucked = isDucked,
+            duckVolume = DUCK_VOLUME,
+        )
+    }
+
     private fun observePreferences() {
         serviceScope.launch {
             preferencesRepository.preferences.collectLatest { prefs ->
                 val replayGainChanged = prefs.replayGainMode != currentReplayGainMode
                 val focusPolicyChanged = prefs.audioFocusPolicy != currentAudioFocusPolicy
+                val crossfadeChanged = prefs.crossfadeSeconds != currentCrossfadeSeconds
+                val usbChanged = prefs.usbBitPerfectEnabled != usbBitPerfectEnabled
                 val exitedOfflineOnly = lastOfflineOnlyMode == true && !prefs.offlineOnlyMode
 
                 currentReplayGainMode = prefs.replayGainMode
                 currentAudioFocusPolicy = prefs.audioFocusPolicy
                 autoResumeOnBluetooth = prefs.autoResumeOnBluetooth
+                currentCrossfadeSeconds = prefs.crossfadeSeconds
+                usbBitPerfectEnabled = prefs.usbBitPerfectEnabled
                 lastOfflineOnlyMode = prefs.offlineOnlyMode
 
                 withContext(Dispatchers.IO) {
@@ -521,11 +725,59 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 if (replayGainChanged) {
                     applyReplayGainForMediaItem(exoPlayer.currentMediaItem)
                 }
+                if (crossfadeChanged) {
+                    if (currentCrossfadeSeconds > 0 && exoPlayer.isPlaying) {
+                        startCrossfadeTicker()
+                    } else {
+                        stopCrossfadeTicker()
+                        resetCrossfadeGain()
+                    }
+                }
+                if (usbChanged) {
+                    refreshUsbBitPerfectOutput()
+                }
                 if (focusPolicyChanged && hasAudioFocus) {
                     // Refresh AudioFocusRequest so setWillPauseWhenDucked matches new policy.
                     requestAudioFocus()
                 }
             }
+        }
+    }
+
+    private fun refreshUsbBitPerfectOutput(mediaItem: MediaItem? = exoPlayer.currentMediaItem) {
+        val sampleRateHz = TrackMediaItemMapper.extractSampleRateHz(mediaItem)
+        val bitDepth = TrackMediaItemMapper.extractBitDepth(mediaItem)
+        usbLosslessOffloadHelper.applyOrClear(
+            audioManager = audioManager,
+            audioAttributes = frameworkMediaAttributes,
+            enabled = usbBitPerfectEnabled,
+            sampleRateHz = sampleRateHz,
+            bitDepth = bitDepth,
+        )
+    }
+
+    private fun pushWidgetUpdate(overrideIsPlaying: Boolean? = null) {
+        val item = exoPlayer.currentMediaItem
+        val meta = item?.mediaMetadata
+        val title = meta?.title?.toString().orEmpty()
+        val artist = meta?.artist?.toString().orEmpty()
+        val album = meta?.albumTitle?.toString().orEmpty()
+        val qualityLabel = TrackMediaItemMapper.extractAudioQualityLabel(item).orEmpty()
+        val artworkUri = meta?.artworkUri?.toString()
+        val isPlaying = overrideIsPlaying ?: exoPlayer.isPlaying
+        val hasTrack = item != null
+        val appContext = applicationContext
+        serviceScope.launch {
+            WidgetStateUpdater.update(
+                context = appContext,
+                title = title,
+                artist = artist,
+                album = album,
+                qualityLabel = qualityLabel,
+                isPlaying = isPlaying,
+                hasTrack = hasTrack,
+                artworkUri = artworkUri,
+            )
         }
     }
 
@@ -551,13 +803,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             activeFocusRequest = null
         }
 
-        val frameworkAttributes = android.media.AudioAttributes.Builder()
-            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-
         val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(frameworkAttributes)
+            .setAudioAttributes(frameworkMediaAttributes)
             .setWillPauseWhenDucked(currentAudioFocusPolicy == AudioFocusPolicy.PAUSE)
             .setAcceptsDelayedFocusGain(false)
             .setOnAudioFocusChangeListener(audioFocusChangeListener)
@@ -577,8 +824,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         }
         hasAudioFocus = false
         if (isDucked) {
-            exoPlayer.volume = FULL_VOLUME
             isDucked = false
+            applyEffectivePlayerVolume()
         }
     }
 
@@ -598,6 +845,18 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         if (!bluetoothReceiverRegistered) return
         runCatching { unregisterReceiver(bluetoothReceiver) }
         bluetoothReceiverRegistered = false
+    }
+
+    private fun registerAudioDeviceCallback() {
+        if (audioDeviceCallbackRegistered) return
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
+        audioDeviceCallbackRegistered = true
+    }
+
+    private fun unregisterAudioDeviceCallback() {
+        if (!audioDeviceCallbackRegistered) return
+        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        audioDeviceCallbackRegistered = false
     }
 
     private fun hasBluetoothConnectPermission(): Boolean {
@@ -623,9 +882,14 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
 
     companion object {
         const val MEDIA_ROOT_ID = "simple_music_root"
+        const val ACTION_WIDGET_TOGGLE_PLAY_PAUSE = "com.simpleopen.music.action.WIDGET_TOGGLE_PLAY_PAUSE"
+        const val ACTION_WIDGET_SKIP_NEXT = "com.simpleopen.music.action.WIDGET_SKIP_NEXT"
+        const val ACTION_WIDGET_SKIP_PREVIOUS = "com.simpleopen.music.action.WIDGET_SKIP_PREVIOUS"
         private const val FULL_VOLUME = 1.0f
         private const val DUCK_VOLUME = 0.2f
         private const val SQLITE_IN_CHUNK_SIZE = 450
         private const val PLAY_TRACKER_TICK_MS = 1_000L
+        private const val CROSSFADE_TICK_MS = 50L
+        private const val CROSSFADE_IDLE_MS = 250L
     }
 }

@@ -100,6 +100,7 @@ fun HomeScreen(
     onOpenNowPlaying: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenMix: (String) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -469,6 +470,7 @@ fun HomeScreen(
                                 viewModel.removeDownload(track.id)
                                 onShowMessage(downloadDeletedMsg)
                             },
+                            onEditTags = { onEditTrackTags(track.id) },
                         )
                     }
                 }
@@ -542,6 +544,7 @@ fun HomeScreen(
                                 viewModel.removeDownload(track.id)
                                 onShowMessage(downloadDeletedMsg)
                             },
+                            onEditTags = { onEditTrackTags(track.id) },
                         )
                     }
                 }

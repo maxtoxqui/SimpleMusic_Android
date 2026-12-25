@@ -26,4 +26,12 @@ object Routes {
     const val ARG_MIX_ID = "mixId"
     const val SMART_MIX_DETAIL = "mix/{$ARG_MIX_ID}"
     fun smartMixDetail(mixId: String): String = "mix/$mixId"
+
+    const val ARG_TAG_TRACK_ID = "trackId"
+    const val TAG_EDITOR_TRACK = "tag_editor/track/{$ARG_TAG_TRACK_ID}"
+    fun tagEditorTrack(trackId: Long): String = "tag_editor/track/$trackId"
+
+    const val ARG_TAG_ALBUM_ID = "albumId"
+    const val TAG_EDITOR_ALBUM = "tag_editor/album/{$ARG_TAG_ALBUM_ID}"
+    fun tagEditorAlbum(albumId: Long): String = "tag_editor/album/$albumId"
 }

@@ -62,6 +62,13 @@ class PreferencesRepository @Inject constructor(
                 ?: AppPreferences.DEFAULT_STREAM_CACHE_LIMIT_MB,
             customDownloadFolderUri = prefs[KEY_CUSTOM_DOWNLOAD_FOLDER_URI]
                 ?.takeIf { it.isNotBlank() },
+            dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
+            albumArtTheme = prefs[KEY_ALBUM_ART_THEME] ?: false,
+            crossfadeSeconds = (prefs[KEY_CROSSFADE_SECONDS] ?: 0)
+                .coerceIn(0, AppPreferences.MAX_CROSSFADE_SECONDS),
+            usbBitPerfectEnabled = prefs[KEY_USB_BIT_PERFECT_ENABLED] ?: false,
+            tagEditorRootUri = prefs[KEY_TAG_EDITOR_ROOT_URI]
+                ?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -158,6 +165,71 @@ class PreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setDynamicColor(enabled: Boolean) {
+        dataStore.edit { it[KEY_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setAlbumArtTheme(enabled: Boolean) {
+        dataStore.edit { it[KEY_ALBUM_ART_THEME] = enabled }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        dataStore.edit {
+            it[KEY_CROSSFADE_SECONDS] = seconds.coerceIn(0, AppPreferences.MAX_CROSSFADE_SECONDS)
+        }
+    }
+
+    suspend fun setUsbBitPerfectEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_USB_BIT_PERFECT_ENABLED] = enabled }
+    }
+
+    suspend fun setTagEditorRootUri(uri: String?) {
+        val cleaned = uri?.trim()
+        dataStore.edit { prefs ->
+            if (cleaned.isNullOrEmpty()) {
+                prefs.remove(KEY_TAG_EDITOR_ROOT_URI)
+            } else {
+                prefs[KEY_TAG_EDITOR_ROOT_URI] = cleaned
+            }
+        }
+    }
+
+    suspend fun restorePreferences(
+        themeMode: ThemeMode,
+        dynamicColor: Boolean,
+        albumArtTheme: Boolean,
+        languageTag: String,
+        minDurationSeconds: Int,
+        whitelistedFolders: Set<String>,
+        blacklistedFolders: Set<String>,
+        replayGainMode: ReplayGainMode,
+        audioFocusPolicy: AudioFocusPolicy,
+        autoResumeOnBluetooth: Boolean,
+        crossfadeSeconds: Int,
+        usbBitPerfectEnabled: Boolean,
+        wifiStreamQuality: StreamingQuality,
+        cellularStreamQuality: StreamingQuality,
+        streamCacheLimitMb: Int,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_THEME_MODE] = themeMode.name
+            prefs[KEY_DYNAMIC_COLOR] = dynamicColor
+            prefs[KEY_ALBUM_ART_THEME] = albumArtTheme
+            prefs[KEY_LANGUAGE_TAG] = languageTag
+            prefs[KEY_MIN_DURATION_SECONDS] = minDurationSeconds.coerceAtLeast(0)
+            prefs[KEY_WHITELISTED_FOLDERS] = whitelistedFolders
+            prefs[KEY_BLACKLISTED_FOLDERS] = blacklistedFolders
+            prefs[KEY_REPLAY_GAIN_MODE] = replayGainMode.name
+            prefs[KEY_AUDIO_FOCUS_POLICY] = audioFocusPolicy.name
+            prefs[KEY_AUTO_RESUME_BLUETOOTH] = autoResumeOnBluetooth
+            prefs[KEY_CROSSFADE_SECONDS] = crossfadeSeconds.coerceIn(0, AppPreferences.MAX_CROSSFADE_SECONDS)
+            prefs[KEY_USB_BIT_PERFECT_ENABLED] = usbBitPerfectEnabled
+            prefs[KEY_WIFI_STREAM_QUALITY] = wifiStreamQuality.name
+            prefs[KEY_CELLULAR_STREAM_QUALITY] = cellularStreamQuality.name
+            prefs[KEY_STREAM_CACHE_LIMIT_MB] = streamCacheLimitMb.coerceAtLeast(128)
+        }
+    }
+
     suspend fun getSavedQueueIndex(): Int =
         safeData.map { it[KEY_QUEUE_CURRENT_INDEX] ?: -1 }.first()
 
@@ -194,6 +266,11 @@ class PreferencesRepository @Inject constructor(
         private val KEY_CELLULAR_STREAM_QUALITY = stringPreferencesKey("cellular_stream_quality")
         private val KEY_STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")
         private val KEY_CUSTOM_DOWNLOAD_FOLDER_URI = stringPreferencesKey("custom_download_folder_uri")
+        private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        private val KEY_ALBUM_ART_THEME = booleanPreferencesKey("album_art_theme")
+        private val KEY_CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        private val KEY_USB_BIT_PERFECT_ENABLED = booleanPreferencesKey("usb_bit_perfect_enabled")
+        private val KEY_TAG_EDITOR_ROOT_URI = stringPreferencesKey("tag_editor_root_uri")
         private val KEY_QUEUE_CURRENT_INDEX = intPreferencesKey("queue_current_index")
         private val KEY_QUEUE_POSITION_MS = longPreferencesKey("queue_position_ms")
     }

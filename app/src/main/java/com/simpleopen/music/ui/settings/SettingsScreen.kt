@@ -1,6 +1,8 @@
 package com.simpleopen.music.ui.settings
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -22,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -29,11 +33,13 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -68,6 +75,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleopen.music.BuildConfig
 import com.simpleopen.music.R
+import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
 import com.simpleopen.music.domain.model.ScanState
@@ -79,6 +87,8 @@ import com.simpleopen.music.ui.components.rememberBluetoothConnectPermissionRequ
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
+import kotlin.math.roundToInt
 
 private val MIN_DURATION_OPTIONS = listOf(0, 15, 30, 60)
 
@@ -95,13 +105,52 @@ fun SettingsScreen(
     val serverCount by viewModel.serverCount.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val hasLastFmApiKey by viewModel.hasLastFmApiKey.collectAsStateWithLifecycle()
+    val usbDacStatus by viewModel.usbDacStatus.collectAsStateWithLifecycle()
+    val isBackupBusy by viewModel.isBackupBusy.collectAsStateWithLifecycle()
     var showLastFmDialog by remember { mutableStateOf(false) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     val context = LocalContext.current
+    val resources = context.resources
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val permissionDeniedMessage = stringResource(R.string.permission_audio_denied)
     val lastFmSavedMessage = stringResource(R.string.settings_lastfm_saved)
     val lastFmClearedMessage = stringResource(R.string.settings_lastfm_cleared)
+    val sourceUrl = stringResource(R.string.settings_about_source_url)
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackup(uri) { result ->
+                val message = result.fold(
+                    onSuccess = { manifest ->
+                        resources.getString(
+                            R.string.settings_backup_export_success,
+                            manifest.playlistCount,
+                            manifest.favoriteCount,
+                            manifest.playEventCount,
+                        )
+                    },
+                    onFailure = { err ->
+                        resources.getString(
+                            R.string.settings_backup_export_error,
+                            err.message ?: err.javaClass.simpleName,
+                        )
+                    },
+                )
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+        }
+    }
 
     val requestScanWithPermission = rememberAudioPermissionRequester(
         onPermissionGranted = { viewModel.rescanLibrary() },
@@ -254,6 +303,64 @@ fun SettingsScreen(
                                 label = { Text(stringResource(labelRes)) },
                             )
                         }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    val supportsMaterialYou = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_dynamic_color),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (supportsMaterialYou) {
+                                        R.string.settings_dynamic_color_subtitle
+                                    } else {
+                                        R.string.settings_dynamic_color_unsupported
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = prefs.dynamicColor && supportsMaterialYou,
+                            enabled = supportsMaterialYou,
+                            onCheckedChange = viewModel::setDynamicColor,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_album_art_theme),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_album_art_theme_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = prefs.albumArtTheme,
+                            onCheckedChange = viewModel::setAlbumArtTheme,
+                        )
                     }
                 }
             }
@@ -498,10 +605,156 @@ fun SettingsScreen(
                             },
                         )
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    // Crossfade slider (0..12s, preserving gapless album playback)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_crossfade),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = if (prefs.crossfadeSeconds == 0) {
+                                stringResource(R.string.settings_crossfade_off)
+                            } else {
+                                stringResource(R.string.settings_crossfade_seconds, prefs.crossfadeSeconds)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_crossfade_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = prefs.crossfadeSeconds.toFloat(),
+                        onValueChange = { viewModel.setCrossfadeSeconds(it.roundToInt()) },
+                        valueRange = 0f..AppPreferences.MAX_CROSSFADE_SECONDS.toFloat(),
+                        steps = AppPreferences.MAX_CROSSFADE_SECONDS - 1,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    // Android 14+ USB DAC bit-perfect routing
+                    val usbSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                    val usbSubtitle = when {
+                        !usbSupported -> stringResource(R.string.settings_usb_bit_perfect_requires_api34)
+                        usbDacStatus.connectedDeviceName == null ->
+                            stringResource(R.string.settings_usb_bit_perfect_no_device)
+                        !usbDacStatus.supportsBitPerfect ->
+                            stringResource(
+                                R.string.settings_usb_bit_perfect_unsupported,
+                                usbDacStatus.connectedDeviceName.orEmpty(),
+                            )
+                        usbDacStatus.isActive ->
+                            stringResource(
+                                R.string.settings_usb_bit_perfect_active,
+                                usbDacStatus.connectedDeviceName.orEmpty(),
+                            )
+                        else ->
+                            stringResource(
+                                R.string.settings_usb_bit_perfect_ready,
+                                usbDacStatus.connectedDeviceName.orEmpty(),
+                            )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_usb_bit_perfect),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = usbSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = prefs.usbBitPerfectEnabled && usbSupported,
+                            enabled = usbSupported,
+                            onCheckedChange = viewModel::setUsbBitPerfectEnabled,
+                        )
+                    }
                 }
             }
 
-            // Section 4: Artist Metadata (Keyless + optional Last.fm key)
+            // Section 4: Backup & Restore
+            item(key = "section_backup") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.settings_section_backup),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (isBackupBusy) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_section_backup),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    exportBackupLauncher.launch("simple-music-backup-${LocalDate.now()}.zip")
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Backup,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.settings_backup_export))
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Restore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.settings_backup_import))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section 5: Artist Metadata (Keyless + optional Last.fm key)
             item(key = "section_metadata") {
                 SettingsSectionCard(
                     title = stringResource(R.string.settings_section_metadata),
@@ -527,7 +780,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 5: About
+            // Section 6: About
             item(key = "section_about") {
                 SettingsSectionCard(
                     title = stringResource(R.string.settings_section_about),
@@ -561,6 +814,17 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    SettingsNavigationRow(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        title = stringResource(R.string.settings_about_source_code),
+                        subtitle = sourceUrl,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl)))
+                            }
+                        },
+                    )
                 }
             }
 
@@ -568,6 +832,47 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(32.dp))
             }
         }
+    }
+
+    pendingRestoreUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text(stringResource(R.string.settings_backup_restore_title)) },
+            text = { Text(stringResource(R.string.settings_backup_restore_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRestoreUri = null
+                        viewModel.importBackup(uri) { result ->
+                            val message = result.fold(
+                                onSuccess = { res ->
+                                    resources.getString(
+                                        R.string.settings_backup_restore_success,
+                                        res.restoredPlaylists,
+                                        res.restoredFavorites,
+                                        res.restoredPlayEvents,
+                                    )
+                                },
+                                onFailure = { err ->
+                                    resources.getString(
+                                        R.string.settings_backup_restore_error,
+                                        err.message ?: err.javaClass.simpleName,
+                                    )
+                                },
+                            )
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_backup_restore_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     if (showLastFmDialog) {

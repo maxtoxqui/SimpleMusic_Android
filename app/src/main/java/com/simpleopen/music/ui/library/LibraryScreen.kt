@@ -102,6 +102,7 @@ fun LibraryScreen(
     onOpenArtist: (Long) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenFavorites: () -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
@@ -414,6 +415,7 @@ fun LibraryScreen(
                                             viewModel.removeDownload(track.id)
                                             onShowMessage(downloadDeletedMsg)
                                         },
+                                        onEditTags = { onEditTrackTags(track.id) },
                                     )
                                 }
                             }

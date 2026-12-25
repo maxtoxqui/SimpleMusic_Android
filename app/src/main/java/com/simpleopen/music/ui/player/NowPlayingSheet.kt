@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -101,6 +102,7 @@ fun NowPlayingSheet(
     onClearLoop: () -> Unit,
     onGoToArtist: (Long) -> Unit,
     onGoToAlbum: (Long) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onRefreshLyrics: () -> Unit,
     onExportSidecarLrc: ((SidecarWriteResult) -> Unit) -> Unit,
     onExportLrcToUri: (Uri, (Result<Unit>) -> Unit) -> Unit,
@@ -205,6 +207,15 @@ fun NowPlayingSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (track != null) {
+                    if (!track.localUri.isNullOrBlank() || !track.localPath.isNullOrBlank()) {
+                        IconButton(onClick = { onEditTrackTags(track.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.tag_editor_action),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     IconButton(onClick = { showLyrics = !showLyrics }) {
                         Icon(
                             imageVector = Icons.Rounded.Lyrics,

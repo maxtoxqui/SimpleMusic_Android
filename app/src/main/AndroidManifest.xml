@@ -21,6 +21,9 @@
     <!-- Optional Bluetooth reconnect auto-resume (API 31+) -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Android 14+ USB DAC bit-perfect preferred mixer attributes -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <application
         android:name=".SimpleMusicApp"
         android:allowBackup="true"
@@ -82,6 +85,18 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+
+        <!-- Jetpack Glance home screen playback widget -->
+        <receiver
+            android:name=".ui.widget.SimpleMusicWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/simple_music_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

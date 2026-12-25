@@ -577,7 +577,11 @@ class LocalLibraryScanner @Inject constructor(
             isFavorite = existing?.isFavorite ?: false,
             hasLocalTagOverrides = existing?.hasLocalTagOverrides ?: false,
             dateAddedEpochMs = candidate.dateAddedEpochMs,
-            artworkUri = candidate.artworkUri ?: existing?.artworkUri,
+            artworkUri = if (overridden != null && !overridden.artworkUri.isNullOrBlank()) {
+                overridden.artworkUri
+            } else {
+                candidate.artworkUri ?: existing?.artworkUri
+            },
         )
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -66,6 +67,7 @@ fun TrackRow(
     onAddToPlaylist: (() -> Unit)? = null,
     onDownloadTrack: (() -> Unit)? = null,
     onRemoveDownload: (() -> Unit)? = null,
+    onEditTags: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isCurrentTrack: Boolean = false,
     showArtwork: Boolean = true,
@@ -85,6 +87,7 @@ fun TrackRow(
             onAddToPlaylist = onAddToPlaylist,
             onDownloadTrack = onDownloadTrack,
             onRemoveDownload = onRemoveDownload,
+            onEditTags = onEditTags,
             isCurrentTrack = isCurrentTrack,
             showArtwork = showArtwork,
             showTrackNumber = showTrackNumber,
@@ -187,6 +190,7 @@ private fun TrackRowContent(
     onAddToPlaylist: (() -> Unit)?,
     onDownloadTrack: (() -> Unit)?,
     onRemoveDownload: (() -> Unit)?,
+    onEditTags: (() -> Unit)?,
     isCurrentTrack: Boolean,
     showArtwork: Boolean,
     showTrackNumber: Boolean,
@@ -475,6 +479,21 @@ private fun TrackRowContent(
                         onClick = {
                             menuExpanded = false
                             onGoToArtist()
+                        },
+                    )
+                }
+                if (onEditTags != null && (!track.localUri.isNullOrBlank() || !track.localPath.isNullOrBlank())) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.tag_editor_action)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onEditTags()
                         },
                     )
                 }

@@ -15,8 +15,8 @@ android {
         applicationId = "com.simpleopen.music"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -135,6 +135,11 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.database)
     implementation(libs.jellyfin.media3.ffmpeg.decoder)
+
+    // Jetpack Glance Widget & Palette (FOSS AndroidX Apache-2.0)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+    implementation(libs.androidx.palette.ktx)
 
     // Unit Tests
     testImplementation(libs.junit)

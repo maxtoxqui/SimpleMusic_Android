@@ -86,6 +86,7 @@ fun ArtistProfileScreen(
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenMix: (String) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ArtistDetailViewModel = hiltViewModel(),
@@ -526,6 +527,7 @@ fun ArtistProfileScreen(
                             viewModel.removeDownload(track.id)
                             onShowMessage(downloadDeletedMsg)
                         },
+                        onEditTags = { onEditTrackTags(track.id) },
                     )
                 }
             }

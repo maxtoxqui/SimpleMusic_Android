@@ -14,6 +14,10 @@ import java.io.File
 internal object TrackMediaItemMapper {
 
     const val EXTRA_TRACK_ID = "com.simpleopen.music.extra.TRACK_ID"
+    const val EXTRA_ALBUM_ID = "com.simpleopen.music.extra.ALBUM_ID"
+    const val EXTRA_SAMPLE_RATE_HZ = "com.simpleopen.music.extra.SAMPLE_RATE_HZ"
+    const val EXTRA_BIT_DEPTH = "com.simpleopen.music.extra.BIT_DEPTH"
+    const val EXTRA_AUDIO_QUALITY_LABEL = "com.simpleopen.music.extra.AUDIO_QUALITY_LABEL"
     const val EXTRA_REPLAY_GAIN_TRACK_DB = "com.simpleopen.music.extra.REPLAY_GAIN_TRACK_DB"
     const val EXTRA_REPLAY_GAIN_ALBUM_DB = "com.simpleopen.music.extra.REPLAY_GAIN_ALBUM_DB"
     const val EXTRA_SUBSONIC_SERVER_ID = "com.simpleopen.music.extra.SUBSONIC_SERVER_ID"
@@ -22,6 +26,12 @@ internal object TrackMediaItemMapper {
     fun toMediaItem(track: Track): MediaItem {
         val extras = Bundle().apply {
             putLong(EXTRA_TRACK_ID, track.id)
+            putLong(EXTRA_ALBUM_ID, track.albumId)
+            track.sampleRateHz?.takeIf { it > 0 }?.let { putInt(EXTRA_SAMPLE_RATE_HZ, it) }
+            track.bitDepth?.takeIf { it > 0 }?.let { putInt(EXTRA_BIT_DEPTH, it) }
+            track.audioQuality.formatBadge().takeIf { it.isNotBlank() }?.let {
+                putString(EXTRA_AUDIO_QUALITY_LABEL, it)
+            }
             track.replayGainTrackDb?.let { putFloat(EXTRA_REPLAY_GAIN_TRACK_DB, it) }
             track.replayGainAlbumDb?.let { putFloat(EXTRA_REPLAY_GAIN_ALBUM_DB, it) }
             track.subsonicServerId?.let { putLong(EXTRA_SUBSONIC_SERVER_ID, it) }
@@ -72,6 +82,38 @@ internal object TrackMediaItemMapper {
             return extras.getLong(EXTRA_TRACK_ID)
         }
         return mediaItem.mediaId.toLongOrNull()
+    }
+
+    fun extractAlbumId(mediaItem: MediaItem?): Long? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        return if (extras.containsKey(EXTRA_ALBUM_ID)) {
+            extras.getLong(EXTRA_ALBUM_ID)
+        } else {
+            null
+        }
+    }
+
+    fun extractSampleRateHz(mediaItem: MediaItem?): Int? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        return if (extras.containsKey(EXTRA_SAMPLE_RATE_HZ)) {
+            extras.getInt(EXTRA_SAMPLE_RATE_HZ).takeIf { it > 0 }
+        } else {
+            null
+        }
+    }
+
+    fun extractBitDepth(mediaItem: MediaItem?): Int? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        return if (extras.containsKey(EXTRA_BIT_DEPTH)) {
+            extras.getInt(EXTRA_BIT_DEPTH).takeIf { it > 0 }
+        } else {
+            null
+        }
+    }
+
+    fun extractAudioQualityLabel(mediaItem: MediaItem?): String? {
+        val extras = mediaItem?.mediaMetadata?.extras ?: return null
+        return extras.getString(EXTRA_AUDIO_QUALITY_LABEL)?.takeIf { it.isNotBlank() }
     }
 
     fun extractReplayGainTrackDb(mediaItem: MediaItem?): Float? {

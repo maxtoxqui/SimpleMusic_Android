@@ -272,10 +272,10 @@ object UnifiedLibraryMerger {
         val finalRgTrack = if (hasLocalFile) existing.replayGainTrackDb ?: incoming.replayGainTrackDb else incoming.replayGainTrackDb ?: existing.replayGainTrackDb
         val finalRgAlbum = if (hasLocalFile) existing.replayGainAlbumDb ?: incoming.replayGainAlbumDb else incoming.replayGainAlbumDb ?: existing.replayGainAlbumDb
 
-        val finalArtwork = if (hasLocalFile) {
-            existing.artworkUri ?: incoming.artworkUri
-        } else {
-            incoming.artworkUri ?: existing.artworkUri
+        val finalArtwork = when {
+            keepLocalTags && !existing.artworkUri.isNullOrBlank() -> existing.artworkUri
+            hasLocalFile -> existing.artworkUri ?: incoming.artworkUri
+            else -> incoming.artworkUri ?: existing.artworkUri
         }
 
         return existing.copy(

@@ -502,4 +502,71 @@
     <string name="search_explore_genres">Explorar por género</string>
     <string name="search_explore_decades">Explorar por década</string>
     <string name="search_explore_mixes">Mezclas rápidas</string>
+
+    <!-- M6: Tag Editor -->
+    <string name="tag_editor_action">Editar etiquetas</string>
+    <string name="tag_editor_title">Editar etiquetas</string>
+    <string name="tag_editor_batch_title">Editar etiquetas del álbum</string>
+    <string name="tag_editor_batch_subtitle">Editando %1$d archivos locales. Solo se actualizarán los campos modificados.</string>
+    <string name="tag_editor_local_override_note">Los archivos descargados del servidor conservan tus ediciones locales en futuras sincronizaciones.</string>
+    <string name="tag_editor_mixed_values">Valores mixtos</string>
+    <string name="tag_editor_field_title">Título</string>
+    <string name="tag_editor_field_artist">Artista</string>
+    <string name="tag_editor_field_album">Álbum</string>
+    <string name="tag_editor_field_album_artist">Artista del álbum</string>
+    <string name="tag_editor_field_track_number">Pista #</string>
+    <string name="tag_editor_field_disc_number">Disco #</string>
+    <string name="tag_editor_field_year">Año</string>
+    <string name="tag_editor_field_genre">Género</string>
+    <string name="tag_editor_cover_cd">Vista previa de carátula</string>
+    <string name="tag_editor_change_cover">Cambiar carátula</string>
+    <string name="tag_editor_remove_cover">Quitar carátula</string>
+    <string name="tag_editor_saved_success">Etiquetas actualizadas en %1$d pista(s)</string>
+    <string name="tag_editor_saved_db_only">Cambios guardados solo en la biblioteca local para %1$d pista(s)</string>
+    <string name="tag_editor_error">No se pudieron guardar las etiquetas: %1$s</string>
+    <string name="tag_editor_no_local_files">Solo se pueden editar archivos locales o descargados.</string>
+    <string name="tag_editor_permission_title">Se requiere acceso de escritura</string>
+    <string name="tag_editor_permission_message">Otorga permiso de escritura a tu carpeta de música para guardar etiquetas en los archivos o guarda los cambios solo en la biblioteca local.</string>
+    <string name="tag_editor_grant_folder">Permitir carpeta</string>
+    <string name="tag_editor_save_local_only">Solo cambio local</string>
+
+    <!-- M6: Backup & Restore -->
+    <string name="settings_section_backup">Copia y restauración</string>
+    <string name="settings_backup_note">Exporta preferencias, filtros del escáner, favoritos, listas e historial a un archivo .zip local. Nunca incluye contraseñas ni claves API.</string>
+    <string name="settings_backup_export">Exportar copia (.zip)</string>
+    <string name="settings_backup_import">Restaurar copia (.zip)</string>
+    <string name="settings_backup_export_success">Copia guardada (%1$d listas, %2$d favoritos, %3$d reproducciones)</string>
+    <string name="settings_backup_export_error">Error al exportar: %1$s</string>
+    <string name="settings_backup_restore_title">¿Restaurar copia?</string>
+    <string name="settings_backup_restore_message">Restaura ajustes, favoritos, listas no duplicadas e historial de escucha desde el archivo seleccionado.</string>
+    <string name="settings_backup_restore_confirm">Restaurar</string>
+    <string name="settings_backup_restore_success">Restaurado: %1$d listas, %2$d favoritos, %3$d reproducciones</string>
+    <string name="settings_backup_restore_error">Error al restaurar: %1$s</string>
+
+    <!-- M6: Crossfade, Dynamic Theme & USB Offload -->
+    <string name="settings_dynamic_color">Color dinámico (Material You)</string>
+    <string name="settings_dynamic_color_subtitle">Usar la paleta del fondo de pantalla en Android 12+</string>
+    <string name="settings_dynamic_color_unsupported">Requiere Android 12 o posterior</string>
+    <string name="settings_album_art_theme">Tema dinámico de carátula</string>
+    <string name="settings_album_art_theme_subtitle">Adapta los acentos según la pista actual (conserva negro puro en AMOLED)</string>
+    <string name="settings_crossfade">Crossfade (mezclas y listas)</string>
+    <string name="settings_crossfade_off">Desactivado</string>
+    <string name="settings_crossfade_seconds">%1$ds</string>
+    <string name="settings_crossfade_subtitle">Mezcla suavemente listas y colas aleatorias manteniendo álbumes sin pausas.</string>
+    <string name="settings_usb_bit_perfect">Salida USB DAC bit-perfect</string>
+    <string name="settings_usb_bit_perfect_requires_api34">Requiere Android 14 (API 34) o posterior</string>
+    <string name="settings_usb_bit_perfect_no_device">Ningún dispositivo de audio USB conectado</string>
+    <string name="settings_usb_bit_perfect_unsupported">El dispositivo USB (%1$s) no informa soporte bit-perfect</string>
+    <string name="settings_usb_bit_perfect_active">Activo en %1$s</string>
+    <string name="settings_usb_bit_perfect_ready">Listo para %1$s</string>
+
+    <!-- M6: About Source Code -->
+    <string name="settings_about_source_code">Código fuente en GitHub</string>
+    <string name="settings_about_source_url">https://github.com/maxtoxqui/SimpleMusic_Android</string>
+
+    <!-- M6: Home Screen Widget -->
+    <string name="widget_description">Controla Simple Music y consulta la pista actual desde la pantalla de inicio.</string>
+    <string name="widget_idle_title">Simple Music</string>
+    <string name="widget_idle_subtitle">Toca para abrir el reproductor</string>
 </resources>
+

@@ -42,6 +42,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE isFavorite = 1 AND (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY normalizedTitle ASC")
     fun observeFavorites(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
 
+    @Query("SELECT * FROM tracks WHERE isFavorite = 1")
+    suspend fun getFavorites(): List<TrackEntity>
+
     @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY dateAddedEpochMs DESC, id DESC LIMIT :limit")
     fun observeRecentlyAdded(limit: Int, offlineOnly: Boolean = false): Flow<List<TrackEntity>>
 

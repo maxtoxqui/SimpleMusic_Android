@@ -2,10 +2,13 @@ Simple Music es un reproductor de música 100 % libre y de código abierto (GPLv
 
 Características principales:
 • Amplio soporte sin pérdida y de códecs mediante Media3 y FFmpeg (FLAC, ALAC, APE, WMA, Opus, WAV, MP3, AAC, OGG).
-• Insignias de calidad de audio que muestran códec, profundidad de bits y frecuencia de muestreo (p. ej., FLAC · 24-bit · 96 kHz).
-• ReplayGain integrado (por pista y por álbum) con procesamiento PCM flotante y limitador de picos.
-• Herramientas completas de reproducción: cola persistente, deslizar para añadir a la cola, temporizador de apagado, velocidad, tono y bucle A–B.
-• Escáner de biblioteca local inteligente con duración mínima configurable y listas blanca y negra de carpetas.
-• Diseño Material 3 expresivo con temas Sistema, Claro, Oscuro y Negro AMOLED puro (#000000).
+• Soporte multiservidor Subsonic / Navidrome con conmutación LAN/Remota, credenciales cifradas con Keystore, caché LRU y descargas exactas del archivo original.
+• Insignias de calidad de audio, ReplayGain (pista y álbum), crossfade inteligente 0–12 s (conservando álbumes sin pausas) y salida USB DAC bit-perfect en Android 14+.
+• Letras sincronizadas (.lrc, incrustadas, Subsonic y LRCLIB sin clave) con toque para buscar y exportación directa a .lrc.
+• Perfiles híbridos de artista con biografía (MusicBrainz/Wikipedia), tops personales vs. de la comunidad (ListenBrainz/Subsonic/Last.fm opcional) y filtro de éxitos faltantes.
+• Estadísticas semanales/mensuales/totales, scrobbling sin conexión y 7 mezclas inteligentes guardables como listas.
+• Editor individual y por lotes de etiquetas y carátulas (FLAC, MP3, Ogg, MP4/ALAC) conservando modificaciones locales.
+• Copia de seguridad y restauración local en .zip sin secretos, listas M3U/M3U8 y widget de inicio con Jetpack Glance.
+• Diseño Material 3 expresivo con temas Claro, Oscuro, Negro AMOLED puro (#000000), Material You opcional y tema dinámico según la carátula.
 • Cambio instantáneo de idioma entre español e inglés dentro de la aplicación.
 • 100 % software libre y privado: sin anuncios, sin rastreadores y sin servicios propietarios.

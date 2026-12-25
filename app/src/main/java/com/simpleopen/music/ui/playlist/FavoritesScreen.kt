@@ -52,6 +52,7 @@ fun FavoritesScreen(
     onBack: () -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
+    onEditTrackTags: (Long) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: FavoritesViewModel = hiltViewModel(),
@@ -195,6 +196,7 @@ fun FavoritesScreen(
                             viewModel.removeDownload(track.id)
                             onShowMessage(downloadDeletedMsg)
                         },
+                        onEditTags = { onEditTrackTags(track.id) },
                     )
                 }
             }

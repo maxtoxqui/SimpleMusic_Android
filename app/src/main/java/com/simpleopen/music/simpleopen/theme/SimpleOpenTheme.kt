@@ -8,9 +8,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val LightColorScheme = lightColorScheme(
+internal val LightColorScheme = lightColorScheme(
     primary = LightPrimary,
     onPrimary = LightOnPrimary,
     primaryContainer = LightPrimaryContainer,
@@ -42,7 +43,7 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = LightOnErrorContainer
 )
 
-private val DarkColorScheme = darkColorScheme(
+internal val DarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
@@ -74,7 +75,7 @@ private val DarkColorScheme = darkColorScheme(
     onErrorContainer = DarkOnErrorContainer
 )
 
-private val AmoledColorScheme = DarkColorScheme.copy(
+internal val AmoledColorScheme = DarkColorScheme.copy(
     background = AmoledBlack,
     surface = AmoledBlack,
     surfaceVariant = AmoledSurfaceVariant,
@@ -89,6 +90,7 @@ private val AmoledColorScheme = DarkColorScheme.copy(
 fun SimpleOpenTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = false,
+    seedColorOverride: Color? = null,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -100,6 +102,13 @@ fun SimpleOpenTheme(
 
     val context = LocalContext.current
     val colorScheme = when {
+        seedColorOverride != null -> {
+            AlbumArtColorExtractor.buildColorSchemeFromSeed(
+                seedColor = seedColorOverride,
+                useDark = useDark,
+                isAmoled = themeMode == ThemeMode.AMOLED,
+            )
+        }
         themeMode == ThemeMode.AMOLED -> {
             if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 dynamicDarkColorScheme(context).copy(

@@ -76,6 +76,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE subsonicServerId = :serverId ORDER BY name COLLATE NOCASE ASC")
     suspend fun getAllByServer(serverId: Long): List<PlaylistEntity>
 
+    @Query("SELECT * FROM playlists ORDER BY createdAtEpochMs ASC, id ASC")
+    suspend fun getAll(): List<PlaylistEntity>
+
     @Query(
         """
         UPDATE playlists
