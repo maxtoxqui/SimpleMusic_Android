@@ -151,8 +151,13 @@ class BackupRestoreManager @Inject constructor(
         var manifestJsonBytes: ByteArray? = null
 
         ZipInputStream(inputStream).use { zis ->
+            var entryCount = 0
             while (true) {
                 val entry = zis.nextEntry ?: break
+                entryCount++
+                require(entryCount <= MAX_ZIP_ENTRIES) {
+                    "Backup archive exceeds maximum allowed entry count"
+                }
                 val name = entry.name.substringAfterLast('/')
                 when (name) {
                     ENTRY_MANIFEST -> manifestJsonBytes = readBoundedEntry(zis, MAX_ENTRY_BYTES)
@@ -193,8 +198,10 @@ class BackupRestoreManager @Inject constructor(
             streamCacheLimitMb = p.streamCacheLimitMb,
         )
 
-        withContext(Dispatchers.Main.immediate) {
-            runCatching { LocaleManager.applyLanguageTag(p.languageTag) }
+        runCatching {
+            withContext(Dispatchers.Main.immediate) {
+                LocaleManager.applyLanguageTag(p.languageTag)
+            }
         }
 
         var restoredFavorites = 0
@@ -223,7 +230,7 @@ class BackupRestoreManager @Inject constructor(
             val existingPlaylists = playlistDao.getAll()
             val existingSignatures = existingPlaylists.associateWith { pl ->
                 playlistDao.getPlaylistTracks(pl.id, offlineOnly = false).map { it.id }
-            }
+            }.toMutableMap()
             for (plBackup in payload.playlists) {
                 val resolvedIds = mutableListOf<Long>()
                 for (tk in plBackup.tracks) {
@@ -239,14 +246,13 @@ class BackupRestoreManager @Inject constructor(
                         (existingPl.createdAtEpochMs == plBackup.createdAtEpochMs || existingTrackIds == resolvedIds)
                 }
                 if (!alreadyExists) {
-                    val newId = playlistDao.create(
-                        PlaylistEntity(
-                            name = plBackup.name,
-                            description = plBackup.description,
-                            createdAtEpochMs = plBackup.createdAtEpochMs,
-                            updatedAtEpochMs = plBackup.updatedAtEpochMs,
-                        ),
+                    val newEntity = PlaylistEntity(
+                        name = plBackup.name,
+                        description = plBackup.description,
+                        createdAtEpochMs = plBackup.createdAtEpochMs,
+                        updatedAtEpochMs = plBackup.updatedAtEpochMs,
                     )
+                    val newId = playlistDao.create(newEntity)
                     if (resolvedIds.isNotEmpty()) {
                         playlistDao.replacePlaylistTracks(
                             playlistId = newId,
@@ -254,6 +260,7 @@ class BackupRestoreManager @Inject constructor(
                             updatedAtEpochMs = plBackup.updatedAtEpochMs,
                         )
                     }
+                    existingSignatures[newEntity.copy(id = newId)] = resolvedIds
                     restoredPlaylists++
                 }
             }
@@ -358,5 +365,6 @@ class BackupRestoreManager @Inject constructor(
         const val ENTRY_MANIFEST = "manifest.json"
         const val ENTRY_BACKUP = "backup.json"
         private const val MAX_ENTRY_BYTES = 32 * 1024 * 1024 // 32 MiB anti-zip-bomb limit
+        private const val MAX_ZIP_ENTRIES = 64
     }
 }

@@ -8,7 +8,10 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -17,6 +20,18 @@ object WidgetStateUpdater {
 
     private const val ARTWORK_FILE_NAME = "widget_art.jpg"
     private const val ARTWORK_SIZE_PX = 256
+    private val teardownScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun markStopped(context: Context) {
+        val appContext = context.applicationContext
+        val previous = WidgetStateStore.load(appContext)
+        if (previous.isPlaying) {
+            WidgetStateStore.save(appContext, previous.copy(isPlaying = false))
+        }
+        teardownScope.launch {
+            runCatching { SimpleMusicWidget().updateAll(appContext) }
+        }
+    }
 
     suspend fun update(
         context: Context,

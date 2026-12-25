@@ -164,4 +164,23 @@ class BackupRestoreRoundTripTest {
         assertEquals(1, database.playlistDao().getAll().size)
         assertEquals(1, database.playEventDao().count())
     }
+
+    @Test
+    fun importBackup_rejectsArchiveExceedingEntryCap() = runTest(testDispatcher) {
+        val zipOut = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(zipOut).use { zos ->
+            repeat(70) { idx ->
+                zos.putNextEntry(java.util.zip.ZipEntry("extra_$idx.txt"))
+                zos.write("x".toByteArray())
+                zos.closeEntry()
+            }
+        }
+        var thrown: Throwable? = null
+        try {
+            manager.importBackupFromStream(ByteArrayInputStream(zipOut.toByteArray()))
+        } catch (t: Throwable) {
+            thrown = t
+        }
+        assertTrue(thrown is IllegalArgumentException)
+    }
 }

@@ -12,6 +12,7 @@ import com.simpleopen.music.data.remote.subsonic.UnifiedLibraryMerger
 import com.simpleopen.music.domain.model.DownloadStatus
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -229,6 +230,18 @@ class TagOverridePreservationTest {
         assertEquals("file:///data/files/custom_artwork/track_42.jpg", merged.artworkUri)
         assertTrue(merged.hasLocalTagOverrides)
         assertTrue(merged.isFavorite)
+    }
+
+    @Test
+    fun isSupportedExtension_matchesSupportedAudioCodecsOnly() {
+        assertTrue(AudioTagCodec.isSupportedExtension("flac"))
+        assertTrue(AudioTagCodec.isSupportedExtension(".MP3"))
+        assertTrue(AudioTagCodec.isSupportedExtension("opus"))
+        assertTrue(AudioTagCodec.isSupportedExtension("m4a"))
+        assertTrue(AudioTagCodec.isSupportedExtension("alac"))
+        assertFalse(AudioTagCodec.isSupportedExtension("wav"))
+        assertFalse(AudioTagCodec.isSupportedExtension("dsf"))
+        assertFalse(AudioTagCodec.isSupportedExtension(null))
     }
 
     // --- Synthetic fixture builders ---

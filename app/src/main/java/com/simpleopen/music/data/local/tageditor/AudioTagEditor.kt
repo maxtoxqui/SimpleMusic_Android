@@ -156,6 +156,10 @@ class AudioTagEditor @Inject constructor(
                     }
                 }
 
+                SingleFileWriteResult.UnsupportedFormat -> {
+                    dbOnlyCount++
+                }
+
                 SingleFileWriteResult.Failed -> {
                     if (allowDbOnlyFallback) {
                         dbOnlyCount++
@@ -286,6 +290,7 @@ class AudioTagEditor @Inject constructor(
     private sealed interface SingleFileWriteResult {
         data object Written : SingleFileWriteResult
         data class PermissionDenied(val mediaStoreUri: Uri?) : SingleFileWriteResult
+        data object UnsupportedFormat : SingleFileWriteResult
         data object Failed : SingleFileWriteResult
     }
 
@@ -295,6 +300,9 @@ class AudioTagEditor @Inject constructor(
         safRoots: List<String>,
     ): SingleFileWriteResult {
         val ext = inferExtension(track)
+        if (!AudioTagCodec.isSupportedExtension(ext)) {
+            return SingleFileWriteResult.UnsupportedFormat
+        }
         val localUri = track.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
 
         // 1. Direct File write via sibling temp file
@@ -392,25 +400,70 @@ class AudioTagEditor @Inject constructor(
     private fun resolveSafDocument(treeUri: Uri, targetPath: String): DocumentFile? {
         return try {
             val root = DocumentFile.fromTreeUri(context, treeUri) ?: return null
-            val targetName = File(targetPath).name
-            findDocumentByName(root, targetName, depth = 0)
+            val targetFile = File(targetPath)
+            val targetName = targetFile.name
+            val parentName = targetFile.parentFile?.name
+            val grandParentName = targetFile.parentFile?.parentFile?.name
+
+            val candidates = mutableListOf<Pair<Int, DocumentFile>>()
+            collectMatchingDocuments(
+                dir = root,
+                currentDirName = root.name,
+                parentDirName = null,
+                targetName = targetName,
+                expectedParent = parentName,
+                expectedGrandParent = grandParentName,
+                depth = 0,
+                out = candidates,
+            )
+            if (candidates.isEmpty()) return null
+            // Prefer exact parent/grandparent suffix matches; avoid overwriting an ambiguous bare-name match.
+            val bestScore = candidates.maxOf { it.first }
+            val bestMatches = candidates.filter { it.first == bestScore }
+            when {
+                bestScore >= 1 && bestMatches.size == 1 -> bestMatches.first().second
+                bestScore == 0 && candidates.size == 1 -> candidates.first().second
+                else -> null
+            }
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun findDocumentByName(dir: DocumentFile, targetName: String, depth: Int): DocumentFile? {
-        if (depth > 5) return null
+    private fun collectMatchingDocuments(
+        dir: DocumentFile,
+        currentDirName: String?,
+        parentDirName: String?,
+        targetName: String,
+        expectedParent: String?,
+        expectedGrandParent: String?,
+        depth: Int,
+        out: MutableList<Pair<Int, DocumentFile>>,
+    ) {
+        if (depth > 5) return
         for (child in dir.listFiles()) {
             if (child.isFile && child.name.equals(targetName, ignoreCase = true)) {
-                return child
-            }
-            if (child.isDirectory) {
-                val found = findDocumentByName(child, targetName, depth + 1)
-                if (found != null) return found
+                var score = 0
+                if (expectedParent != null && currentDirName.equals(expectedParent, ignoreCase = true)) {
+                    score += 1
+                    if (expectedGrandParent != null && parentDirName.equals(expectedGrandParent, ignoreCase = true)) {
+                        score += 1
+                    }
+                }
+                out += score to child
+            } else if (child.isDirectory) {
+                collectMatchingDocuments(
+                    dir = child,
+                    currentDirName = child.name,
+                    parentDirName = currentDirName,
+                    targetName = targetName,
+                    expectedParent = expectedParent,
+                    expectedGrandParent = expectedGrandParent,
+                    depth = depth + 1,
+                    out = out,
+                )
             }
         }
-        return null
     }
 
     private fun persistCustomArtwork(seedTrackId: Long, art: EmbeddedCoverArt): String? {
