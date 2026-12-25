@@ -2,6 +2,7 @@ package com.simpleopen.music.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -37,6 +39,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -49,6 +53,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,7 +72,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleopen.music.R
+import com.simpleopen.music.data.repository.SmartMixRepository
+import com.simpleopen.music.domain.model.ListeningStatsSummary
 import com.simpleopen.music.domain.model.ScanState
+import com.simpleopen.music.domain.model.SmartMix
+import com.simpleopen.music.domain.model.StatsPeriod
 import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.components.AlbumCard
 import com.simpleopen.music.ui.components.ArtworkFallbackType
@@ -76,6 +85,9 @@ import com.simpleopen.music.ui.components.AudioQualityBadge
 import com.simpleopen.music.ui.components.TrackRow
 import com.simpleopen.music.ui.components.openAppSettings
 import com.simpleopen.music.ui.components.rememberAudioPermissionRequester
+import com.simpleopen.music.ui.mix.SmartMixArtworkCollage
+import com.simpleopen.music.ui.mix.formatListeningDuration
+import com.simpleopen.music.ui.mix.localizedTitle
 import com.simpleopen.music.ui.playlist.AddToPlaylistSheet
 import kotlinx.coroutines.launch
 
@@ -86,6 +98,8 @@ fun HomeScreen(
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenNowPlaying: () -> Unit,
+    onOpenStats: () -> Unit,
+    onOpenMix: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -354,6 +368,111 @@ fun HomeScreen(
                     }
                 }
 
+                // Weekly / Monthly Listening Stats Card
+                item(key = "listening_stats_card") {
+                    HomeListeningStatsCard(
+                        selectedPeriod = uiState.selectedStatsPeriod,
+                        summary = uiState.listeningStats,
+                        onSelectPeriod = viewModel::selectStatsPeriod,
+                        onOpenFullStats = onOpenStats,
+                        onOpenTopMix = {
+                            val targetMixId = if (uiState.selectedStatsPeriod == StatsPeriod.MONTHLY) {
+                                SmartMixRepository.MONTHLY_TOP_ID
+                            } else {
+                                SmartMixRepository.WEEKLY_TOP_ID
+                            }
+                            onOpenMix(targetMixId)
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
+                // Smart Mixes Carousel
+                if (uiState.smartMixes.isNotEmpty()) {
+                    item(key = "smart_mixes_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_smart_mixes_header),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = viewModel::refreshMixes) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.mix_refresh_cd),
+                                )
+                            }
+                        }
+                    }
+                    item(key = "smart_mixes_carousel") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                items = uiState.smartMixes,
+                                key = { it.id },
+                            ) { mix ->
+                                SmartMixCard(
+                                    mix = mix,
+                                    onClick = { onOpenMix(mix.id) },
+                                    onQuickPlay = { viewModel.playMix(mix) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Recently Played Section
+                if (uiState.recentlyPlayedTracks.isNotEmpty()) {
+                    item(key = "recently_played_header") {
+                        Text(
+                            text = stringResource(R.string.home_recently_played_header),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+                        )
+                    }
+                    itemsIndexed(
+                        items = uiState.recentlyPlayedTracks,
+                        key = { _, track -> "recent_played_${track.id}" },
+                    ) { index, track ->
+                        TrackRow(
+                            track = track,
+                            isCurrentTrack = uiState.currentTrack?.id == track.id,
+                            onClick = { viewModel.playTracks(uiState.recentlyPlayedTracks, index) },
+                            onPlayNext = {
+                                viewModel.playNext(track)
+                                onShowMessage(playingNextMsg)
+                            },
+                            onAddToQueue = {
+                                viewModel.addToQueue(track)
+                                onShowMessage(addedToQueueMsg)
+                            },
+                            onToggleFavorite = { viewModel.toggleFavorite(track.id) },
+                            onGoToAlbum = { onOpenAlbum(track.albumId) },
+                            onGoToArtist = { onOpenArtist(track.artistId) },
+                            onAddToPlaylist = { playlistTargetTrack = track },
+                            onDownloadTrack = {
+                                viewModel.downloadTrack(track.id)
+                                onShowMessage(downloadStartedMsg)
+                            },
+                            onRemoveDownload = {
+                                viewModel.removeDownload(track.id)
+                                onShowMessage(downloadDeletedMsg)
+                            },
+                        )
+                    }
+                }
+
                 // Recently Added Albums Carousel
                 if (uiState.recentlyAddedAlbums.isNotEmpty()) {
                     item(key = "recent_albums_header") {
@@ -362,7 +481,7 @@ fun HomeScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
                         )
                     }
                     item(key = "recent_albums_carousel") {
@@ -445,6 +564,203 @@ fun HomeScreen(
                 onShowMessage(resources.getString(R.string.playlist_created_toast, name))
             },
         )
+    }
+}
+
+@Composable
+private fun HomeListeningStatsCard(
+    selectedPeriod: StatsPeriod,
+    summary: ListeningStatsSummary,
+    onSelectPeriod: (StatsPeriod) -> Unit,
+    onOpenFullStats: () -> Unit,
+    onOpenTopMix: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenFullStats),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.stats_card_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onOpenFullStats,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(stringResource(R.string.stats_view_full))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = selectedPeriod == StatsPeriod.WEEKLY,
+                    onClick = { onSelectPeriod(StatsPeriod.WEEKLY) },
+                    label = { Text(stringResource(R.string.stats_period_weekly)) },
+                )
+                FilterChip(
+                    selected = selectedPeriod == StatsPeriod.MONTHLY,
+                    onClick = { onSelectPeriod(StatsPeriod.MONTHLY) },
+                    label = { Text(stringResource(R.string.stats_period_monthly)) },
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (summary.totalPlays == 0) {
+                Text(
+                    text = stringResource(R.string.stats_empty_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = formatListeningDuration(summary.totalListeningMs),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = stringResource(R.string.stats_listening_time),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = summary.totalPlays.toString(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.stats_total_plays),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                val topArtist = summary.topArtists.firstOrNull()?.artist?.name
+                val topSong = summary.topTracks.firstOrNull()?.track?.title
+                if (topArtist != null || topSong != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    topArtist?.let {
+                        Text(
+                            text = stringResource(R.string.stats_top_artist_label, it),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    topSong?.let {
+                        Text(
+                            text = stringResource(R.string.stats_top_song_label, it),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (summary.topTracks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(
+                        onClick = onOpenTopMix,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.stats_open_top_mix))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartMixCard(
+    mix: SmartMix,
+    onClick: () -> Unit,
+    onQuickPlay: () -> Unit,
+) {
+    val title = mix.localizedTitle()
+    Card(
+        modifier = Modifier
+            .width(164.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                SmartMixArtworkCollage(
+                    mix = mix,
+                    contentDescription = title,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(144.dp),
+                )
+                FilledTonalIconButton(
+                    onClick = onQuickPlay,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.player_play_cd),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.tracks_count, mix.tracks.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 

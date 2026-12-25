@@ -1,0 +1,193 @@
+package com.simpleopen.music.stats
+
+import com.simpleopen.music.data.local.db.dao.PendingScrobbleDao
+import com.simpleopen.music.data.local.db.dao.PlayEventDao
+import com.simpleopen.music.data.local.db.dao.ServerDao
+import com.simpleopen.music.data.local.db.dao.TrackDao
+import com.simpleopen.music.data.local.db.entity.PendingScrobbleEntity
+import com.simpleopen.music.data.local.db.entity.PlayEventEntity
+import com.simpleopen.music.data.local.db.entity.ServerEntity
+import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
+import com.simpleopen.music.data.remote.subsonic.SubsonicApiException
+import com.simpleopen.music.data.repository.ScrobbleRepository
+import com.simpleopen.music.domain.model.AppPreferences
+import com.simpleopen.music.domain.model.Track
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class ScrobbleQueueTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private fun buildRepository(
+        playEventDao: PlayEventDao = mockk(relaxed = true),
+        pendingScrobbleDao: PendingScrobbleDao = mockk(relaxed = true),
+        trackDao: TrackDao = mockk(relaxed = true),
+        serverDao: ServerDao = mockk(relaxed = true),
+        subsonicApiClient: SubsonicApiClient = mockk(relaxed = true),
+        preferencesRepository: PreferencesRepository = mockk(relaxed = true),
+        onSchedule: () -> Unit = {},
+    ) = ScrobbleRepository(
+        playEventDao = playEventDao,
+        pendingScrobbleDao = pendingScrobbleDao,
+        trackDao = trackDao,
+        serverDao = serverDao,
+        subsonicApiClient = subsonicApiClient,
+        preferencesRepository = preferencesRepository,
+        ioDispatcher = testDispatcher,
+        scheduleSyncWorker = onSchedule,
+    )
+
+    private fun sampleTrack(
+        id: Long,
+        subsonicServerId: Long? = null,
+        subsonicSongId: String? = null,
+    ) = Track(
+        id = id,
+        title = "Track $id",
+        normalizedTitle = "track $id",
+        artistId = 10L,
+        artistName = "Artist",
+        albumId = 20L,
+        albumTitle = "Album",
+        subsonicServerId = subsonicServerId,
+        subsonicSongId = subsonicSongId,
+    )
+
+    @Test
+    fun recordQualifiedPlay_localTrackOnlyInsertsPlayEvent() = runTest(testDispatcher) {
+        val playEventDao = mockk<PlayEventDao>()
+        val pendingDao = mockk<PendingScrobbleDao>(relaxed = true)
+        val prefs = mockk<PreferencesRepository>()
+        var scheduledCount = 0
+
+        coEvery { playEventDao.insert(any<PlayEventEntity>()) } returns 99L
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = false)
+
+        val repo = buildRepository(
+            playEventDao = playEventDao,
+            pendingScrobbleDao = pendingDao,
+            preferencesRepository = prefs,
+            onSchedule = { scheduledCount++ },
+        )
+
+        val id = repo.recordQualifiedPlay(sampleTrack(id = 1L), playedAtEpochMs = 5_000L, durationPlayedMs = 30_000L)
+        assertEquals(99L, id)
+        assertEquals(0, scheduledCount)
+        coVerify(exactly = 0) { pendingDao.insert(any()) }
+    }
+
+    @Test
+    fun recordQualifiedPlay_subsonicTrackQueuesScrobbleAndRespectsOfflineOnlyScheduling() = runTest(testDispatcher) {
+        val playEventDao = mockk<PlayEventDao>()
+        val pendingDao = mockk<PendingScrobbleDao>()
+        val prefs = mockk<PreferencesRepository>()
+        val savedScrobble = slot<PendingScrobbleEntity>()
+        var scheduledCount = 0
+
+        coEvery { playEventDao.insert(any()) } returns 1L
+        coEvery { pendingDao.insert(capture(savedScrobble)) } returns 10L
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = true)
+
+        val repo = buildRepository(
+            playEventDao = playEventDao,
+            pendingScrobbleDao = pendingDao,
+            preferencesRepository = prefs,
+            onSchedule = { scheduledCount++ },
+        )
+
+        repo.recordQualifiedPlay(
+            track = sampleTrack(id = 2L, subsonicServerId = 7L, subsonicSongId = "song-7"),
+            playedAtEpochMs = 123_456L,
+            durationPlayedMs = 45_000L,
+        )
+
+        assertEquals(7L, savedScrobble.captured.serverId)
+        assertEquals("song-7", savedScrobble.captured.subsonicSongId)
+        assertEquals(123_456L, savedScrobble.captured.playedAtEpochMs)
+        assertEquals(0, scheduledCount) // Offline Only suppresses scheduling
+
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = false)
+        repo.recordQualifiedPlay(
+            track = sampleTrack(id = 2L, subsonicServerId = 7L, subsonicSongId = "song-7"),
+            playedAtEpochMs = 200_000L,
+            durationPlayedMs = 45_000L,
+        )
+        assertEquals(1, scheduledCount)
+    }
+
+    @Test
+    fun flushPendingScrobbles_offlineOnlyBlocksNetworkCalls() = runTest(testDispatcher) {
+        val pendingDao = mockk<PendingScrobbleDao>()
+        val apiClient = mockk<SubsonicApiClient>(relaxed = true)
+        val prefs = mockk<PreferencesRepository>()
+
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = true)
+        coEvery { pendingDao.count() } returns 3
+
+        val result = buildRepository(
+            pendingScrobbleDao = pendingDao,
+            subsonicApiClient = apiClient,
+            preferencesRepository = prefs,
+        ).flushPendingScrobbles()
+
+        assertTrue(result.skippedOffline)
+        assertEquals(0, result.flushed)
+        assertEquals(3, result.remaining)
+        coVerify(exactly = 0) { apiClient.scrobble(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun flushPendingScrobbles_deletesSucceededAndError70AndRetriesTransientFailures() = runTest(testDispatcher) {
+        val pendingDao = mockk<PendingScrobbleDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val apiClient = mockk<SubsonicApiClient>()
+        val prefs = mockk<PreferencesRepository>()
+
+        val serverEntity = ServerEntity(id = 5L, name = "Nav", remoteUrl = "https://nav.test", username = "u")
+        val server = serverEntity.toDomain()
+
+        val rows = listOf(
+            PendingScrobbleEntity(id = 1L, trackId = 10L, serverId = 5L, subsonicSongId = "ok-1", playedAtEpochMs = 1_000L),
+            PendingScrobbleEntity(id = 2L, trackId = 11L, serverId = 5L, subsonicSongId = "gone-2", playedAtEpochMs = 2_000L),
+            PendingScrobbleEntity(id = 3L, trackId = 12L, serverId = 5L, subsonicSongId = "retry-3", playedAtEpochMs = 3_000L),
+        )
+
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = false)
+        coEvery { pendingDao.getAll() } returns rows
+        coEvery { pendingDao.count() } returns 1
+        coEvery { serverDao.getById(5L) } returns serverEntity
+        coEvery { apiClient.scrobble(server, "ok-1", 1_000L, true) } returns Result.success(Unit)
+        coEvery { apiClient.scrobble(server, "gone-2", 2_000L, true) } returns Result.failure(
+            SubsonicApiException(70, "Song not found"),
+        )
+        coEvery { apiClient.scrobble(server, "retry-3", 3_000L, true) } returns Result.failure(
+            IOException("timeout"),
+        )
+
+        val result = buildRepository(
+            pendingScrobbleDao = pendingDao,
+            serverDao = serverDao,
+            subsonicApiClient = apiClient,
+            preferencesRepository = prefs,
+        ).flushPendingScrobbles()
+
+        assertFalse(result.skippedOffline)
+        assertEquals(1, result.flushed)
+        assertEquals(1, result.remaining)
+        coVerify(exactly = 1) { pendingDao.deleteById(1L) }
+        coVerify(exactly = 1) { pendingDao.deleteById(2L) }
+        coVerify(exactly = 1) { pendingDao.incrementAttempts(3L) }
+        coVerify(exactly = 1) { pendingDao.deleteExhausted(ScrobbleRepository.MAX_SCROBBLE_ATTEMPTS) }
+    }
+}

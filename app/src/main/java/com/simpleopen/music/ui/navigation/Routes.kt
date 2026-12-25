@@ -21,4 +21,9 @@ object Routes {
     const val SERVERS = "settings/servers"
     const val STORAGE = "settings/storage"
     const val FAVORITES = "favorites"
+    const val STATS = "stats"
+
+    const val ARG_MIX_ID = "mixId"
+    const val SMART_MIX_DETAIL = "mix/{$ARG_MIX_ID}"
+    fun smartMixDetail(mixId: String): String = "mix/$mixId"
 }

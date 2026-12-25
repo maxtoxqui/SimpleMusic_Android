@@ -95,10 +95,10 @@
     <string name="library_empty_artists">No artists found</string>
 
     <!-- Search Screen -->
-    <string name="search_placeholder">Search songs, albums, artists…</string>
+    <string name="search_placeholder">Search songs, albums, artists, playlists…</string>
     <string name="search_clear_cd">Clear search</string>
     <string name="search_idle_title">Search your library</string>
-    <string name="search_idle_subtitle">Find songs, albums, and artists stored on your device.</string>
+    <string name="search_idle_subtitle">Find local and Subsonic songs, albums, artists, and playlists.</string>
     <string name="search_no_results_title">No matches found</string>
     <string name="search_no_results_subtitle">Try searching with a different keyword.</string>
     <string name="search_section_songs">Songs</string>
@@ -437,4 +437,69 @@
     <string name="settings_lastfm_dialog_placeholder">Enter API key</string>
     <string name="settings_lastfm_saved">Last.fm API key saved</string>
     <string name="settings_lastfm_cleared">Last.fm API key removed</string>
+
+    <!-- M5: Listening Stats & Offline Scrobbling -->
+    <string name="stats_title">Listening Stats</string>
+    <string name="stats_period_weekly">7 days</string>
+    <string name="stats_period_monthly">30 days</string>
+    <string name="stats_period_all_time">All time</string>
+    <string name="stats_total_plays">Plays</string>
+    <string name="stats_listening_time">Listening time</string>
+    <string name="stats_unique_tracks">Unique songs</string>
+    <string name="stats_unique_artists">Unique artists</string>
+    <string name="stats_top_tracks">Top Songs</string>
+    <string name="stats_top_artists">Top Artists</string>
+    <string name="stats_top_albums">Top Albums</string>
+    <string name="stats_empty_title">No listening history yet</string>
+    <string name="stats_empty_subtitle">Play songs for at least 30 seconds (or half of shorter tracks) to build your weekly and monthly stats.</string>
+    <string name="stats_view_full">Full stats</string>
+    <string name="stats_open_top_mix">Open Top Mix</string>
+    <string name="stats_minutes_format">%1$d min</string>
+    <string name="stats_hours_minutes_format">%1$dh %2$dm</string>
+    <string name="stats_pending_scrobbles">%1$d pending scrobbles</string>
+    <string name="stats_sync_scrobbles">Sync now</string>
+    <string name="stats_scrobbles_synced">Synced %1$d scrobbles</string>
+    <string name="stats_scrobbles_offline_skipped">Offline Only mode is enabled. Scrobbles will sync once online.</string>
+    <string name="stats_card_title">Your Listening</string>
+    <string name="stats_top_artist_label">Top artist: %1$s</string>
+    <string name="stats_top_song_label">Top song: %1$s</string>
+
+    <!-- M5: Smart Mixes & Home -->
+    <string name="home_smart_mixes_header">Smart Mixes</string>
+    <string name="home_recently_played_header">Recently Played</string>
+    <string name="mix_weekly_top">Weekly Top Mix</string>
+    <string name="mix_weekly_top_subtitle">Your most played tracks over the last 7 days</string>
+    <string name="mix_monthly_top">Monthly Top Mix</string>
+    <string name="mix_monthly_top_subtitle">Your most played tracks over the last 30 days</string>
+    <string name="mix_unplayed_deep_cuts">Unplayed Deep Cuts</string>
+    <string name="mix_unplayed_deep_cuts_subtitle">Fresh tracks you have never played yet</string>
+    <string name="mix_forgotten_gems">Forgotten Gems</string>
+    <string name="mix_forgotten_gems_subtitle">Past favorites unplayed for 30+ days</string>
+    <string name="mix_offline_only">Offline-Only Mix</string>
+    <string name="mix_offline_only_subtitle">Ready to play from your device storage</string>
+    <string name="mix_genre_title">%1$s Mix</string>
+    <string name="mix_genre_subtitle">Favorites and discoveries from %1$s</string>
+    <string name="mix_decade_title">%1$ds Mix</string>
+    <string name="mix_decade_subtitle">Classic and deep cuts from the %1$ds</string>
+    <string name="mix_artist_radio_title">%1$s Radio</string>
+    <string name="mix_artist_radio_subtitle">Inspired by %1$s and similar artists</string>
+    <string name="mix_save_as_playlist">Save as playlist</string>
+    <string name="mix_saved_playlist_toast">Saved mix as \"%1$s\"</string>
+    <string name="mix_refresh_cd">Refresh mix</string>
+    <string name="mix_empty_title">No tracks match this mix yet</string>
+    <string name="mix_empty_subtitle">Try disabling Offline Only mode or listening to more songs to populate this mix.</string>
+    <string name="mix_save_dialog_title">Save Mix as Playlist</string>
+    <string name="mix_save_dialog_placeholder">Playlist name</string>
+    <string name="artist_action_radio">Artist Radio</string>
+
+    <!-- M5: Enhanced Search -->
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_songs">Songs</string>
+    <string name="search_filter_albums">Albums</string>
+    <string name="search_filter_artists">Artists</string>
+    <string name="search_filter_playlists">Playlists</string>
+    <string name="search_section_playlists">Playlists</string>
+    <string name="search_explore_genres">Explore by Genre</string>
+    <string name="search_explore_decades">Explore by Decade</string>
+    <string name="search_explore_mixes">Quick Mixes</string>
 </resources>

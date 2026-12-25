@@ -9,6 +9,7 @@ import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
 import com.simpleopen.music.data.local.db.entity.ArtistProfileCacheEntity
 import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
+import com.simpleopen.music.data.local.db.entity.PendingScrobbleEntity
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
 import com.simpleopen.music.data.local.db.entity.PlayEventEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
@@ -443,12 +444,13 @@ class SimpleMusicDatabaseTest {
             v1Db.version = 1
         }
 
-        // Open with Room v4 + MIGRATION_1_2 + MIGRATION_2_3 + MIGRATION_3_4 — Room validates every table, column, index, and FK!
+        // Open with Room v5 + MIGRATION_1_2 + MIGRATION_2_3 + MIGRATION_3_4 + MIGRATION_4_5 — Room validates every table, column, index, and FK!
         val migratedDb = Room.databaseBuilder(context, SimpleMusicDatabase::class.java, dbName)
             .addMigrations(
                 SimpleMusicDatabase.MIGRATION_1_2,
                 SimpleMusicDatabase.MIGRATION_2_3,
                 SimpleMusicDatabase.MIGRATION_3_4,
+                SimpleMusicDatabase.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()
@@ -509,10 +511,95 @@ class SimpleMusicDatabaseTest {
                 ),
             )
             assertEquals(1, migratedDb.playEventDao().count())
+
+            migratedDb.pendingScrobbleDao().insert(
+                PendingScrobbleEntity(
+                    trackId = 42L,
+                    serverId = serverId,
+                    subsonicSongId = "sub-42",
+                    playedAtEpochMs = 10_000L,
+                    attempts = 0,
+                ),
+            )
+            assertEquals(1, migratedDb.pendingScrobbleDao().count())
         } finally {
             migratedDb.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun pendingScrobbleDao_playEventAggregations_andPlaylistSearch() = runTest {
+        val playDao = database.playEventDao()
+        val scrobbleDao = database.pendingScrobbleDao()
+
+        // Empty DB totals must return zero safely without null issues.
+        val emptyTotals = playDao.observeListeningTotals(0L).first()
+        assertEquals(0, emptyTotals.playCount)
+        assertEquals(0L, emptyTotals.totalDurationMs)
+        assertEquals(0, emptyTotals.uniqueTracks)
+        assertEquals(0, emptyTotals.uniqueArtists)
+
+        database.artistDao().replaceAll(
+            listOf(
+                ArtistEntity(id = 1L, name = "Artist A", albumCount = 1, trackCount = 1, artworkUri = null),
+                ArtistEntity(id = 2L, name = "Artist B", albumCount = 1, trackCount = 1, artworkUri = null),
+            ),
+        )
+        database.albumDao().replaceAll(
+            listOf(
+                AlbumEntity(id = 10L, title = "Album A", artistId = 1L, artistName = "Artist A", year = 2020, trackCount = 1, totalDurationMs = 200_000L, artworkUri = null, dateAddedEpochMs = 100L),
+                AlbumEntity(id = 20L, title = "Album B", artistId = 2L, artistName = "Artist B", year = 2021, trackCount = 1, totalDurationMs = 200_000L, artworkUri = null, dateAddedEpochMs = 200L),
+            ),
+        )
+        database.trackDao().upsertAll(
+            listOf(
+                sampleTrack(id = 501L, title = "Local Song", normalizedTitle = "local song", artistId = 1L, albumId = 10L),
+                sampleTrack(id = 502L, title = "Remote Song", normalizedTitle = "remote song", artistId = 2L, albumId = 20L, subsonicSongId = "r-502"),
+            ),
+        )
+
+        val e1 = playDao.insert(PlayEventEntity(trackId = 501L, artistId = 1L, albumId = 10L, playedAtEpochMs = 1_000L, durationPlayedMs = 30_000L))
+        playDao.updateDurationPlayed(e1, 120_000L)
+        playDao.insert(PlayEventEntity(trackId = 501L, artistId = 1L, albumId = 10L, playedAtEpochMs = 3_000L, durationPlayedMs = 90_000L))
+        playDao.insert(PlayEventEntity(trackId = 502L, artistId = 2L, albumId = 20L, playedAtEpochMs = 4_000L, durationPlayedMs = 60_000L))
+
+        val totals = playDao.observeListeningTotals(0L).first()
+        assertEquals(3, totals.playCount)
+        assertEquals(270_000L, totals.totalDurationMs)
+        assertEquals(2, totals.uniqueTracks)
+        assertEquals(2, totals.uniqueArtists)
+
+        assertEquals(listOf(501L, 502L), playDao.observeTopTracks(0L, offlineOnly = false).first().map { it.track.id })
+        assertEquals(listOf(501L), playDao.observeTopTracks(0L, offlineOnly = true).first().map { it.track.id })
+        assertEquals(listOf(1L, 2L), playDao.observeTopArtists(0L, offlineOnly = false).first().map { it.artist.id })
+        assertEquals(listOf(10L, 20L), playDao.observeTopAlbums(0L, offlineOnly = false).first().map { it.album.id })
+        assertEquals(listOf(502L, 501L), playDao.observeRecentlyPlayedTracks(offlineOnly = false).first().map { it.id })
+        assertEquals(listOf(501L), playDao.observeRecentlyPlayedTracks(offlineOnly = true).first().map { it.id })
+
+        val summaries = playDao.getAllTrackPlaySummaries().associateBy { it.trackId }
+        assertEquals(2, summaries[501L]?.playCount)
+        assertEquals(3_000L, summaries[501L]?.lastPlayedAtEpochMs)
+        assertEquals(1, summaries[502L]?.playCount)
+
+        // PendingScrobbleDao allows multiple distinct plays of the same song
+        val s1 = scrobbleDao.insert(PendingScrobbleEntity(trackId = 502L, serverId = 1L, subsonicSongId = "r-502", playedAtEpochMs = 4_000L))
+        val s2 = scrobbleDao.insert(PendingScrobbleEntity(trackId = 502L, serverId = 1L, subsonicSongId = "r-502", playedAtEpochMs = 5_000L))
+        assertEquals(2, scrobbleDao.count())
+        assertEquals(listOf(s1, s2), scrobbleDao.getByServer(1L).map { it.id })
+        scrobbleDao.incrementAttempts(s1)
+        scrobbleDao.incrementAttempts(s1)
+        scrobbleDao.deleteExhausted(maxAttempts = 2)
+        assertEquals(listOf(s2), scrobbleDao.getAll().map { it.id })
+        scrobbleDao.deleteByServer(1L)
+        assertEquals(0, scrobbleDao.count())
+
+        // Playlist search matches name and description
+        database.playlistDao().create(PlaylistEntity(name = "Late Night Jazz", description = "Chill vibes"))
+        database.playlistDao().create(PlaylistEntity(name = "Morning Run", description = "High BPM rock"))
+        assertEquals(1, database.playlistDao().searchPlaylistsWithCounts("chill").first().size)
+        assertEquals("Late Night Jazz", database.playlistDao().searchPlaylistsWithCounts("jazz").first().single().name)
+        assertEquals("Morning Run", database.playlistDao().searchPlaylistsWithCounts("run").first().single().name)
     }
 
     @Test

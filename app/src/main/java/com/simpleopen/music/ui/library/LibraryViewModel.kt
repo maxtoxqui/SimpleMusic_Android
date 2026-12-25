@@ -8,6 +8,7 @@ import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
+import com.simpleopen.music.data.repository.ScrobbleRepository
 import com.simpleopen.music.domain.model.Album
 import com.simpleopen.music.domain.model.AlbumSortOrder
 import com.simpleopen.music.domain.model.Artist
@@ -37,6 +38,7 @@ class LibraryViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val playlistRepository: PlaylistRepository,
     private val downloadRepository: DownloadRepository,
+    private val scrobbleRepository: ScrobbleRepository,
     private val playbackController: PlaybackController,
 ) : ViewModel() {
 
@@ -103,6 +105,9 @@ class LibraryViewModel @Inject constructor(
     fun setOfflineOnlyMode(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setOfflineOnlyMode(enabled)
+            if (!enabled) {
+                scrobbleRepository.scheduleSyncIfNeeded()
+            }
         }
     }
 

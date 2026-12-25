@@ -9,6 +9,7 @@ import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
 import com.simpleopen.music.data.local.db.dao.ArtistProfileCacheDao
 import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
+import com.simpleopen.music.data.local.db.dao.PendingScrobbleDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
 import com.simpleopen.music.data.local.db.dao.PlayEventDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
@@ -19,6 +20,7 @@ import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
 import com.simpleopen.music.data.local.db.entity.ArtistProfileCacheEntity
 import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
+import com.simpleopen.music.data.local.db.entity.PendingScrobbleEntity
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
 import com.simpleopen.music.data.local.db.entity.PlayEventEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
@@ -40,8 +42,9 @@ import com.simpleopen.music.data.local.db.entity.TrackEntity
         LyricsCacheEntity::class,
         ArtistProfileCacheEntity::class,
         PlayEventEntity::class,
+        PendingScrobbleEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -56,6 +59,7 @@ abstract class SimpleMusicDatabase : RoomDatabase() {
     abstract fun lyricsCacheDao(): LyricsCacheDao
     abstract fun artistProfileCacheDao(): ArtistProfileCacheDao
     abstract fun playEventDao(): PlayEventDao
+    abstract fun pendingScrobbleDao(): PendingScrobbleDao
 
     companion object {
         const val DATABASE_NAME = "simple_music.db"
@@ -216,6 +220,29 @@ abstract class SimpleMusicDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_play_events_playedAtEpochMs` ON `play_events` (`playedAtEpochMs`)",
+                )
+            }
+        }
+
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pending_scrobbles` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `trackId` INTEGER NOT NULL,
+                        `serverId` INTEGER NOT NULL,
+                        `subsonicSongId` TEXT NOT NULL,
+                        `playedAtEpochMs` INTEGER NOT NULL,
+                        `attempts` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pending_scrobbles_serverId` ON `pending_scrobbles` (`serverId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pending_scrobbles_playedAtEpochMs` ON `pending_scrobbles` (`playedAtEpochMs`)",
                 )
             }
         }

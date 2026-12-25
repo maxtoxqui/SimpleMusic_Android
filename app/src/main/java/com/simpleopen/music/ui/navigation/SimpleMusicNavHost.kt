@@ -52,6 +52,7 @@ import com.simpleopen.music.ui.artist.ArtistProfileScreen
 import com.simpleopen.music.ui.components.MiniPlayer
 import com.simpleopen.music.ui.home.HomeScreen
 import com.simpleopen.music.ui.library.LibraryScreen
+import com.simpleopen.music.ui.mix.SmartMixDetailScreen
 import com.simpleopen.music.ui.player.NowPlayingSheet
 import com.simpleopen.music.ui.player.PlayerViewModel
 import com.simpleopen.music.ui.playlist.FavoritesScreen
@@ -60,6 +61,7 @@ import com.simpleopen.music.ui.search.SearchScreen
 import com.simpleopen.music.ui.settings.ServersScreen
 import com.simpleopen.music.ui.settings.SettingsScreen
 import com.simpleopen.music.ui.settings.StorageScreen
+import com.simpleopen.music.ui.stats.StatsScreen
 import kotlinx.coroutines.launch
 
 private data class TopLevelDestination(
@@ -191,6 +193,8 @@ fun SimpleMusicAppRoot(
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
                         onOpenNowPlaying = { isNowPlayingOpen = true },
+                        onOpenStats = { navController.navigate(Routes.STATS) },
+                        onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -209,6 +213,8 @@ fun SimpleMusicAppRoot(
                     SearchScreen(
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onOpenPlaylist = { playlistId -> navController.navigate(Routes.playlistDetail(playlistId)) },
+                        onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -238,6 +244,31 @@ fun SimpleMusicAppRoot(
                         onOpenArtist = { nextArtistId ->
                             navController.navigate(Routes.artistDetail(nextArtistId))
                         },
+                        onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
+                        onShowMessage = showMessage,
+                    )
+                }
+
+                composable(Routes.STATS) {
+                    StatsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
+                        onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onOpenMix = { mixId -> navController.navigate(Routes.smartMixDetail(mixId)) },
+                        onShowMessage = showMessage,
+                    )
+                }
+
+                composable(
+                    route = Routes.SMART_MIX_DETAIL,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_MIX_ID) { type = NavType.StringType },
+                    ),
+                ) {
+                    SmartMixDetailScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
+                        onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
                         onShowMessage = showMessage,
                     )
                 }

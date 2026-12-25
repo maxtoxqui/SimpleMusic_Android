@@ -12,6 +12,7 @@ import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
 import com.simpleopen.music.data.local.db.dao.ArtistProfileCacheDao
 import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
+import com.simpleopen.music.data.local.db.dao.PendingScrobbleDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
 import com.simpleopen.music.data.local.db.dao.PlayEventDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
@@ -64,6 +65,7 @@ object AppModule {
             SimpleMusicDatabase.MIGRATION_1_2,
             SimpleMusicDatabase.MIGRATION_2_3,
             SimpleMusicDatabase.MIGRATION_3_4,
+            SimpleMusicDatabase.MIGRATION_4_5,
         )
         .build()
 
@@ -97,6 +99,10 @@ object AppModule {
 
     @Provides
     fun providePlayEventDao(database: SimpleMusicDatabase): PlayEventDao = database.playEventDao()
+
+    @Provides
+    fun providePendingScrobbleDao(database: SimpleMusicDatabase): PendingScrobbleDao =
+        database.pendingScrobbleDao()
 
     @Provides
     @Singleton

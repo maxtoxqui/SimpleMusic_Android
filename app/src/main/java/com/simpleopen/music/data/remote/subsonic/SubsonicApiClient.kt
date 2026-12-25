@@ -174,6 +174,21 @@ class SubsonicApiClient @Inject constructor(
         extraParams = listOf("id" to songId),
     ).map { Unit }
 
+    suspend fun scrobble(
+        server: SubsonicServer,
+        songId: String,
+        playedAtEpochMs: Long,
+        submission: Boolean = true,
+    ): Result<Unit> = executeRequest(
+        server = server,
+        endpoint = "scrobble",
+        extraParams = listOf(
+            "id" to songId,
+            "time" to playedAtEpochMs.toString(),
+            "submission" to submission.toString(),
+        ),
+    ).map { Unit }
+
     suspend fun getSimilarSongs2(
         server: SubsonicServer,
         artistId: String,

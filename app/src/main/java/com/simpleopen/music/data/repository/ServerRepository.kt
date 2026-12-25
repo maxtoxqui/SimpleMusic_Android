@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.PendingScrobbleDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
@@ -13,6 +14,7 @@ import com.simpleopen.music.data.local.db.entity.TrackEntity
 import com.simpleopen.music.data.remote.subsonic.CredentialVault
 import com.simpleopen.music.data.remote.subsonic.ServerEndpointResolver
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
+import com.simpleopen.music.data.remote.subsonic.SubsonicApiException
 import com.simpleopen.music.data.remote.subsonic.SubsonicAuth
 import com.simpleopen.music.data.remote.subsonic.UnifiedLibraryMerger
 import com.simpleopen.music.domain.model.SubsonicServer
@@ -47,6 +49,7 @@ class ServerRepository @Inject constructor(
     private val artistDao: ArtistDao,
     private val playlistDao: PlaylistDao,
     private val pendingStarDao: PendingStarDao,
+    private val pendingScrobbleDao: PendingScrobbleDao,
     private val credentialVault: CredentialVault,
     private val endpointResolver: ServerEndpointResolver,
     private val apiClient: SubsonicApiClient,
@@ -178,6 +181,7 @@ class ServerRepository @Inject constructor(
             playlistDao.detachServerFromPlaylists(serverId)
             playlistDao.pruneOrphanedPlaylistTracks()
             pendingStarDao.deleteByServer(serverId)
+            pendingScrobbleDao.deleteByServer(serverId)
             serverDao.deleteById(serverId)
 
             val remainingTracks = trackDao.getAllTracks()
@@ -354,14 +358,47 @@ class ServerRepository @Inject constructor(
         return flushed
     }
 
+    private suspend fun flushPendingScrobblesForServer(server: SubsonicServer): Int {
+        val pendingItems = pendingScrobbleDao.getByServer(server.id)
+        if (pendingItems.isEmpty()) return 0
+
+        var flushed = 0
+        for (item in pendingItems) {
+            val result = try {
+                apiClient.scrobble(
+                    server = server,
+                    songId = item.subsonicSongId,
+                    playedAtEpochMs = item.playedAtEpochMs,
+                    submission = true,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+            if (result.isSuccess) {
+                pendingScrobbleDao.deleteById(item.id)
+                flushed++
+            } else {
+                val err = result.exceptionOrNull()
+                if (err is SubsonicApiException && err.errorCode == SUBSONIC_ERROR_DATA_NOT_FOUND) {
+                    pendingScrobbleDao.deleteById(item.id)
+                }
+            }
+        }
+        return flushed
+    }
+
     private suspend fun syncServerInternal(serverId: Long): Result<Int> = withContext(Dispatchers.IO) {
         try {
             val serverEntity = serverDao.getById(serverId)
                 ?: throw IllegalArgumentException("Server not found: $serverId")
             val server = serverEntity.toDomain()
 
-            // Flush local offline star/unstar changes before fetching remote state
+            // Flush local offline star/unstar and scrobble changes before fetching remote state
             flushPendingStarsForServer(server)
+            runCatching { flushPendingScrobblesForServer(server) }
+                .onFailure { if (it is CancellationException) throw it }
 
             val resolvedBaseUrl = endpointResolver.resolveBaseUrl(server, forceRefresh = true)
                 ?: throw IllegalStateException("No reachable URL configured for '${server.name}'")
@@ -473,5 +510,6 @@ class ServerRepository @Inject constructor(
     companion object {
         private const val MAX_CONCURRENT_REQUESTS = 4
         private const val DEFAULT_COVER_ART_SIZE = 600
+        private const val SUBSONIC_ERROR_DATA_NOT_FOUND = 70
     }
 }

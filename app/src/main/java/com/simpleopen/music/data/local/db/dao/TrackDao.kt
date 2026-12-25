@@ -77,6 +77,15 @@ interface TrackDao {
     @Query("SELECT * FROM tracks")
     suspend fun getAllTracks(): List<TrackEntity>
 
+    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL)")
+    suspend fun getTracks(offlineOnly: Boolean = false): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE artistId = :artistId AND (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
+    suspend fun getByArtist(artistId: Long, offlineOnly: Boolean = false): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE subsonicServerId = :serverId AND subsonicSongId IN (:songIds) AND (:offlineOnly = 0 OR localUri IS NOT NULL)")
+    suspend fun getBySubsonicIds(serverId: Long, songIds: List<String>, offlineOnly: Boolean = false): List<TrackEntity>
+
     @Query("SELECT COUNT(*) FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL)")
     fun observeTrackCount(offlineOnly: Boolean = false): Flow<Int>
 

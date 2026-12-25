@@ -143,6 +143,39 @@ interface PlaylistDao {
         FROM playlists p
         LEFT JOIN playlist_tracks pt ON pt.playlistId = p.id
         LEFT JOIN tracks t ON t.id = pt.trackId
+        WHERE p.name LIKE '%' || :query || '%'
+           OR COALESCE(p.description, '') LIKE '%' || :query || '%'
+        GROUP BY p.id
+        ORDER BY p.updatedAtEpochMs DESC, p.name COLLATE NOCASE ASC
+        """,
+    )
+    fun searchPlaylistsWithCounts(query: String): Flow<List<PlaylistWithCounts>>
+
+    @Query(
+        """
+        SELECT
+            p.id AS id,
+            p.name AS name,
+            p.description AS description,
+            p.artworkUri AS artworkUri,
+            p.subsonicServerId AS subsonicServerId,
+            p.subsonicPlaylistId AS subsonicPlaylistId,
+            p.isSyncedToSubsonic AS isSyncedToSubsonic,
+            p.updatedAtEpochMs AS updatedAtEpochMs,
+            COUNT(t.id) AS trackCount,
+            COALESCE(SUM(t.durationMs), 0) AS totalDurationMs,
+            COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.subsonicSongId IS NULL THEN 1 ELSE 0 END), 0) AS localOnlyTrackCount,
+            (
+                SELECT t2.artworkUri
+                FROM playlist_tracks pt2
+                INNER JOIN tracks t2 ON t2.id = pt2.trackId
+                WHERE pt2.playlistId = p.id AND t2.artworkUri IS NOT NULL
+                ORDER BY pt2.position ASC
+                LIMIT 1
+            ) AS firstTrackArtworkUri
+        FROM playlists p
+        LEFT JOIN playlist_tracks pt ON pt.playlistId = p.id
+        LEFT JOIN tracks t ON t.id = pt.trackId
         WHERE p.id = :playlistId
         GROUP BY p.id
         """,

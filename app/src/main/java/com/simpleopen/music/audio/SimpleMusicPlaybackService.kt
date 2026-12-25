@@ -38,15 +38,19 @@ import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
+import com.simpleopen.music.data.repository.ScrobbleRepository
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -82,6 +86,9 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     @Inject
     lateinit var subsonicApiClient: SubsonicApiClient
 
+    @Inject
+    lateinit var scrobbleRepository: ScrobbleRepository
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var exoPlayer: ExoPlayer
@@ -89,9 +96,13 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private lateinit var replayGainAudioProcessor: ReplayGainAudioProcessor
     private var mediaLibrarySession: MediaLibrarySession? = null
 
+    private val playTracker = PlayTracker()
+    private var playTrackerTickerJob: Job? = null
+
     private var currentReplayGainMode: ReplayGainMode = ReplayGainMode.OFF
     private var currentAudioFocusPolicy: AudioFocusPolicy = AudioFocusPolicy.PAUSE
     private var autoResumeOnBluetooth: Boolean = false
+    private var lastOfflineOnlyMode: Boolean? = null
 
     private var activeFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus: Boolean = false
@@ -176,6 +187,29 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             applyReplayGainForMediaItem(mediaItem)
+            val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+            val forceNewSession = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            val finalUpdate = playTracker.onTrackChanged(
+                trackId = TrackMediaItemMapper.extractTrackId(mediaItem),
+                durationMs = durationMs,
+                isPlaying = exoPlayer.isPlaying,
+                forceNewSession = forceNewSession,
+            )
+            if (finalUpdate != null) {
+                scrobbleRepository.onSessionDurationUpdated(finalUpdate, clearSession = true)
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val step = playTracker.onPlayingChanged(isPlaying)
+            step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
+            step.durationUpdate?.let { scrobbleRepository.onSessionDurationUpdated(it) }
+            if (isPlaying) {
+                startPlayTrackerTicker()
+            } else {
+                stopPlayTrackerTicker()
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -190,7 +224,21 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                val durationMs = exoPlayer.duration
+                if (durationMs != C.TIME_UNSET && durationMs > 0L) {
+                    playTracker.updateTrackDuration(durationMs)
+                }
+            }
             if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED) {
+                    stopPlayTrackerTicker()
+                    val step = playTracker.onTrackEnded()
+                    step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
+                    step.durationUpdate?.let {
+                        scrobbleRepository.onSessionDurationUpdated(it, clearSession = true)
+                    }
+                }
                 if (!pausedForTransientFocusLoss) {
                     abandonAudioFocus()
                 }
@@ -417,6 +465,10 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        stopPlayTrackerTicker()
+        playTracker.onStopped()?.let { finalUpdate ->
+            scrobbleRepository.onSessionDurationUpdated(finalUpdate, clearSession = true)
+        }
         unregisterBluetoothReceiver()
         abandonAudioFocus()
         serviceScope.cancel()
@@ -427,20 +479,45 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private fun startPlayTrackerTicker() {
+        if (playTrackerTickerJob?.isActive == true) return
+        playTrackerTickerJob = serviceScope.launch {
+            while (isActive) {
+                delay(PLAY_TRACKER_TICK_MS)
+                val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                val step = playTracker.onTick(durationMs)
+                step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
+                step.durationUpdate?.let { scrobbleRepository.onSessionDurationUpdated(it) }
+            }
+        }
+    }
+
+    private fun stopPlayTrackerTicker() {
+        playTrackerTickerJob?.cancel()
+        playTrackerTickerJob = null
+    }
+
     private fun observePreferences() {
         serviceScope.launch {
             preferencesRepository.preferences.collectLatest { prefs ->
                 val replayGainChanged = prefs.replayGainMode != currentReplayGainMode
                 val focusPolicyChanged = prefs.audioFocusPolicy != currentAudioFocusPolicy
+                val exitedOfflineOnly = lastOfflineOnlyMode == true && !prefs.offlineOnlyMode
 
                 currentReplayGainMode = prefs.replayGainMode
                 currentAudioFocusPolicy = prefs.audioFocusPolicy
                 autoResumeOnBluetooth = prefs.autoResumeOnBluetooth
+                lastOfflineOnlyMode = prefs.offlineOnlyMode
 
                 withContext(Dispatchers.IO) {
                     streamCacheManager.updateCacheLimitMb(prefs.streamCacheLimitMb)
                 }
 
+                if (exitedOfflineOnly) {
+                    launch(Dispatchers.IO) {
+                        scrobbleRepository.scheduleSyncIfNeeded()
+                    }
+                }
                 if (replayGainChanged) {
                     applyReplayGainForMediaItem(exoPlayer.currentMediaItem)
                 }
@@ -549,5 +626,6 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         private const val FULL_VOLUME = 1.0f
         private const val DUCK_VOLUME = 0.2f
         private const val SQLITE_IN_CHUNK_SIZE = 450
+        private const val PLAY_TRACKER_TICK_MS = 1_000L
     }
 }

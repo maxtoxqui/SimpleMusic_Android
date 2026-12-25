@@ -4,6 +4,7 @@ import android.content.Context
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
+import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
 import com.simpleopen.music.data.local.scanner.LocalLibraryScanner
@@ -32,6 +33,7 @@ class LibraryRepository @Inject constructor(
     private val trackDao: TrackDao,
     private val albumDao: AlbumDao,
     private val artistDao: ArtistDao,
+    private val playlistDao: PlaylistDao,
     private val pendingStarDao: PendingStarDao,
     private val localLibraryScanner: LocalLibraryScanner,
 ) {
@@ -121,11 +123,13 @@ class LibraryRepository @Inject constructor(
             trackDao.search(trimmed, offlineOnly).map { list -> list.map { it.toDomain() } },
             albumDao.search(trimmed, offlineOnly).map { list -> list.map { it.toDomain() } },
             artistDao.search(trimmed, offlineOnly).map { list -> list.map { it.toDomain() } },
-        ) { tracks, albums, artists ->
+            playlistDao.searchPlaylistsWithCounts(trimmed).map { list -> list.map { it.toDomain() } },
+        ) { tracks, albums, artists, playlists ->
             SearchResults(
                 tracks = tracks,
                 albums = albums,
                 artists = artists,
+                playlists = playlists,
             )
         }
     }
