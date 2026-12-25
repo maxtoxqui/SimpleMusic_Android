@@ -236,9 +236,7 @@ fun SimpleMusicAppRoot(
                         onBack = { navController.popBackStack() },
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
                         onOpenArtist = { nextArtistId ->
-                            navController.navigate(Routes.artistDetail(nextArtistId)) {
-                                launchSingleTop = true
-                            }
+                            navController.navigate(Routes.artistDetail(nextArtistId))
                         },
                         onShowMessage = showMessage,
                     )

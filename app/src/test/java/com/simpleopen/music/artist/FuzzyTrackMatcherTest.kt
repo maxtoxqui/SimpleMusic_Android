@@ -39,6 +39,7 @@ class FuzzyTrackMatcherTest {
     @Test
     fun normalizeTitle_stripsRemasterDeluxeFeaturingAndDiacritics() {
         assertEquals("time", FuzzyTrackMatcher.normalizeTitle("Time (2011 Remastered)"))
+        assertEquals("time", FuzzyTrackMatcher.normalizeTitle("Time (2011 - Remaster)"))
         assertEquals("creep", FuzzyTrackMatcher.normalizeTitle("Creep [Deluxe Edition]"))
         assertEquals("stan", FuzzyTrackMatcher.normalizeTitle("Stan (feat. Dido)"))
         assertEquals("heroes", FuzzyTrackMatcher.normalizeTitle("Heroes - 2017 Remaster"))

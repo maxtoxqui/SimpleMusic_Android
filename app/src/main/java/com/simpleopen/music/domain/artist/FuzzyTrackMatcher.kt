@@ -23,7 +23,7 @@ object FuzzyTrackMatcher {
     private val APOSTROPHES_REGEX = Regex("""['’`´]""")
     private val PAREN_EDITION_OR_FEAT_REGEX = Regex(
         """\s*[(\[]\s*(?:""" +
-            """(?:\d{4}\s+)?remaster(?:ed)?|""" +
+            """(?:\d{4}\s*[-–—]?\s*)?remaster(?:ed)?|""" +
             """deluxe|explicit|clean|bonus\s+track|""" +
             """radio\s+edit|single\s+version|album\s+version|original\s+mix|""" +
             """mono|stereo|anniversary(?:\s+edition)?|expanded(?:\s+edition)?|""" +
@@ -44,6 +44,12 @@ object FuzzyTrackMatcher {
     private val NON_ALNUM_REGEX = Regex("""[^a-z0-9]+""")
 
     private val LOSSLESS_CODECS = setOf("FLAC", "ALAC", "WAV", "APE", "WV", "AIFF", "DSD")
+
+    private data class NormalizedCandidate(
+        val track: Track,
+        val normalizedTitle: String,
+        val tokens: Set<String>,
+    )
 
     fun normalizeTitle(raw: String): String {
         if (raw.isBlank()) return ""
@@ -78,15 +84,56 @@ object FuzzyTrackMatcher {
         if (candidateTracks.isEmpty()) return null
         val normQuery = normalizeTitle(communityTitle)
         if (normQuery.isEmpty()) return null
+        val prepared = prepareCandidates(candidateTracks)
+        return matchNormalizedTitle(normQuery, prepared)
+    }
 
-        val normalizedCandidates = candidateTracks.map { track ->
-            track to normalizeTitle(track.title.ifBlank { track.normalizedTitle })
-        }.filter { it.second.isNotEmpty() }
+    fun matchCommunityTracks(
+        communityTracks: List<CommunityTopTrack>,
+        libraryTracks: List<Track>,
+    ): List<ResolvedCommunityTrack> {
+        if (communityTracks.isEmpty()) return emptyList()
+        val prepared = prepareCandidates(libraryTracks)
+        val seenKeys = HashSet<String>()
+        val result = ArrayList<ResolvedCommunityTrack>(communityTracks.size)
 
+        for (item in communityTracks) {
+            val normKey = normalizeTitle(item.title)
+            if (normKey.isEmpty() || !seenKeys.add(normKey)) continue
+            val matched = if (prepared.isNotEmpty()) matchNormalizedTitle(normKey, prepared) else null
+            result += ResolvedCommunityTrack(
+                rank = result.size + 1,
+                communityTrack = item,
+                matchedLibraryTrack = matched,
+            )
+        }
+        return result
+    }
+
+    private fun prepareCandidates(candidateTracks: List<Track>): List<NormalizedCandidate> {
+        if (candidateTracks.isEmpty()) return emptyList()
+        return candidateTracks.mapNotNull { track ->
+            val norm = normalizeTitle(track.title.ifBlank { track.normalizedTitle })
+            if (norm.isEmpty()) {
+                null
+            } else {
+                NormalizedCandidate(
+                    track = track,
+                    normalizedTitle = norm,
+                    tokens = norm.split(' ').filter { it.isNotEmpty() }.toSet(),
+                )
+            }
+        }
+    }
+
+    private fun matchNormalizedTitle(
+        normQuery: String,
+        normalizedCandidates: List<NormalizedCandidate>,
+    ): Track? {
         // 1. Exact normalized title match (prefer local/downloaded -> lossless -> lowest id)
         val exactMatches = normalizedCandidates
-            .filter { (_, normTitle) -> normTitle == normQuery }
-            .map { it.first }
+            .filter { it.normalizedTitle == normQuery }
+            .map { it.track }
         if (exactMatches.isNotEmpty()) {
             return pickPreferredTrack(exactMatches)
         }
@@ -98,10 +145,9 @@ object FuzzyTrackMatcher {
         var bestScore = 0.0
         val bestCandidates = mutableListOf<Track>()
 
-        for ((track, normTitle) in normalizedCandidates) {
-            val similarity = normalizedLevenshteinSimilarity(normQuery, normTitle)
-            val candidateTokens = normTitle.split(' ').filter { it.isNotEmpty() }.toSet()
-            val tokenSetMatch = queryTokens.size >= 2 && queryTokens == candidateTokens
+        for (candidate in normalizedCandidates) {
+            val similarity = normalizedLevenshteinSimilarity(normQuery, candidate.normalizedTitle)
+            val tokenSetMatch = queryTokens.size >= 2 && queryTokens == candidate.tokens
 
             val score = when {
                 similarity >= FUZZY_SIMILARITY_THRESHOLD -> similarity
@@ -113,35 +159,14 @@ object FuzzyTrackMatcher {
                 if (score > bestScore + 1e-6) {
                     bestScore = score
                     bestCandidates.clear()
-                    bestCandidates += track
+                    bestCandidates += candidate.track
                 } else if (kotlin.math.abs(score - bestScore) <= 1e-6) {
-                    bestCandidates += track
+                    bestCandidates += candidate.track
                 }
             }
         }
 
         return if (bestCandidates.isNotEmpty()) pickPreferredTrack(bestCandidates) else null
-    }
-
-    fun matchCommunityTracks(
-        communityTracks: List<CommunityTopTrack>,
-        libraryTracks: List<Track>,
-    ): List<ResolvedCommunityTrack> {
-        if (communityTracks.isEmpty()) return emptyList()
-        val seenKeys = HashSet<String>()
-        val result = ArrayList<ResolvedCommunityTrack>(communityTracks.size)
-
-        for (item in communityTracks) {
-            val normKey = normalizeTitle(item.title)
-            if (normKey.isEmpty() || !seenKeys.add(normKey)) continue
-            val matched = matchCommunityTrack(item.title, libraryTracks)
-            result += ResolvedCommunityTrack(
-                rank = result.size + 1,
-                communityTrack = item,
-                matchedLibraryTrack = matched,
-            )
-        }
-        return result
     }
 
     fun matchSimilarArtists(

@@ -68,6 +68,14 @@ private data class ProfileResolutionState(
     val isLoading: Boolean = false,
 )
 
+private data class ProfileResolutionRequest(
+    val artist: Artist?,
+    val tracks: List<Track>,
+    val serverIds: List<Long>,
+    val offlineOnly: Boolean,
+    val refreshCount: Int,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ArtistDetailViewModel @Inject constructor(
@@ -93,8 +101,10 @@ class ArtistDetailViewModel @Inject constructor(
     private val profileRefreshCounter = MutableStateFlow(0)
 
     private val artistFlow = libraryRepository.artist(artistId)
-    private val allArtistsFlow = artistDao.observeAllByNameAsc(offlineOnly = false)
-        .map { entities -> entities.map { it.toDomain() } }
+    private val allArtistsFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
+        artistDao.observeAllByNameAsc(offlineOnly = offlineOnly)
+            .map { entities -> entities.map { it.toDomain() } }
+    }
 
     private val artistAlbumsFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
         libraryRepository.artistAlbums(artistId, offlineOnly = offlineOnly)
@@ -131,31 +141,48 @@ class ArtistDetailViewModel @Inject constructor(
             }
         }
 
+    private var lastHandledRefreshCount: Int = 0
+    private var latestLoadedProfile: ArtistProfileData? = null
+
     private val profileResolutionFlow: StateFlow<ProfileResolutionState> = combine(
-        artistFlow.distinctUntilChangedBy { it?.let { a -> a.id to a.name } },
-        artistTracksFlow.map { tracks -> tracks.map { it.subsonicServerId }.distinct() }.distinctUntilChanged(),
+        artistFlow,
+        artistTracksFlow,
         offlineOnlyFlow,
         profileRefreshCounter,
-    ) { artist, _, offlineOnly, refreshCount ->
-        Triple(artist, offlineOnly, refreshCount)
-    }.flatMapLatest { (artist, _, refreshCount) ->
+    ) { artist, tracks, offlineOnly, refreshCount ->
+        ProfileResolutionRequest(
+            artist = artist,
+            tracks = tracks,
+            serverIds = tracks.mapNotNull { it.subsonicServerId }.distinct().sorted(),
+            offlineOnly = offlineOnly,
+            refreshCount = refreshCount,
+        )
+    }.distinctUntilChangedBy { req ->
+        listOf(req.artist?.id, req.artist?.name, req.serverIds, req.offlineOnly, req.refreshCount)
+    }.flatMapLatest { req ->
         flow {
+            val artist = req.artist
             if (artist == null) {
+                latestLoadedProfile = null
                 emit(ProfileResolutionState())
                 return@flow
             }
-            emit(ProfileResolutionState(isLoading = true))
+            val shouldForceRefresh = req.refreshCount > lastHandledRefreshCount
+            emit(ProfileResolutionState(profile = latestLoadedProfile, isLoading = true))
             try {
                 val profile = artistProfileResolver.resolveProfile(
                     artist = artist,
-                    artistTracks = uiStateSnapshotTracks,
-                    forceRefresh = refreshCount > 0,
+                    artistTracks = req.tracks,
+                    forceRefresh = shouldForceRefresh,
                 )
+                lastHandledRefreshCount = req.refreshCount
+                latestLoadedProfile = profile
                 emit(ProfileResolutionState(profile = profile, isLoading = false))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
-                emit(ProfileResolutionState(isLoading = false))
+                lastHandledRefreshCount = req.refreshCount
+                emit(ProfileResolutionState(profile = latestLoadedProfile, isLoading = false))
             }
         }
     }.stateIn(
@@ -163,9 +190,6 @@ class ArtistDetailViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ProfileResolutionState(isLoading = true),
     )
-
-    @Volatile
-    private var uiStateSnapshotTracks: List<Track> = emptyList()
 
     private val baseDataFlow = combine(
         artistFlow,
@@ -177,7 +201,6 @@ class ArtistDetailViewModel @Inject constructor(
             offlineOnlyFlow,
         ) { currentTrackId, offlineOnly -> currentTrackId to offlineOnly },
     ) { artist, albums, tracks, playlists, (currentTrackId, offlineOnly) ->
-        uiStateSnapshotTracks = tracks
         BaseArtistData(
             artist = artist,
             albums = albums,
@@ -272,7 +295,9 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     fun playCommunityTrack(track: Track) {
-        val playable = uiState.value.communityTracks.mapNotNull { it.matchedLibraryTrack }
+        val playable = uiState.value.communityTracks
+            .mapNotNull { it.matchedLibraryTrack }
+            .distinctBy { it.id }
         val startIndex = playable.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
         if (playable.isNotEmpty()) {
             playbackController.playTracks(playable, startIndex)

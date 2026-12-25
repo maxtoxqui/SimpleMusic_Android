@@ -48,24 +48,38 @@ class SettingsViewModel @Inject constructor(
 
     val scanState: StateFlow<ScanState> = libraryRepository.scanProgress
 
-    private val _hasLastFmApiKey = MutableStateFlow(credentialVault.hasLastFmApiKey())
+    private val _hasLastFmApiKey = MutableStateFlow(false)
     val hasLastFmApiKey: StateFlow<Boolean> = _hasLastFmApiKey.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _hasLastFmApiKey.value = withContext(Dispatchers.IO) {
+                runCatching { credentialVault.hasLastFmApiKey() }.getOrDefault(false)
+            }
+        }
+    }
 
     fun saveLastFmApiKey(apiKey: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                credentialVault.saveLastFmApiKey(apiKey)
+            val hasKey = withContext(Dispatchers.IO) {
+                runCatching {
+                    credentialVault.saveLastFmApiKey(apiKey)
+                    credentialVault.hasLastFmApiKey()
+                }.getOrDefault(_hasLastFmApiKey.value)
             }
-            _hasLastFmApiKey.value = credentialVault.hasLastFmApiKey()
+            _hasLastFmApiKey.value = hasKey
         }
     }
 
     fun clearLastFmApiKey() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                credentialVault.deleteLastFmApiKey()
+            val hasKey = withContext(Dispatchers.IO) {
+                runCatching {
+                    credentialVault.deleteLastFmApiKey()
+                    credentialVault.hasLastFmApiKey()
+                }.getOrDefault(_hasLastFmApiKey.value)
             }
-            _hasLastFmApiKey.value = false
+            _hasLastFmApiKey.value = hasKey
         }
     }
 

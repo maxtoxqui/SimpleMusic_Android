@@ -230,6 +230,134 @@ class MetadataApiClientsTest {
         assertTrue(errorResult.isFailure)
     }
 
+    @Test
+    fun wikipedia_prefersSpanishWikidataOverEnglishMusicBrainzRelationAndUsesLocalizedProbes() = runTest {
+        val requestedUrls = mutableListOf<String>()
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    val req = chain.request()
+                    val url = req.url.toString()
+                    requestedUrls += url
+                    when {
+                        url.contains("wikidata.test") -> jsonResponse(
+                            req,
+                            200,
+                            """
+                            {
+                              "entities": {
+                                "Q2306": {
+                                  "sitelinks": {
+                                    "eswiki": { "site": "eswiki", "title": "Pink Floyd" },
+                                    "enwiki": { "site": "enwiki", "title": "Pink Floyd" }
+                                  }
+                                }
+                              }
+                            }
+                            """.trimIndent(),
+                        )
+                        url.contains("es.wiki.test") && url.contains("Pink_Floyd") -> jsonResponse(
+                            req,
+                            200,
+                            """
+                            {
+                              "type": "standard",
+                              "title": "Pink Floyd",
+                              "extract": "Banda británica de rock progresivo.",
+                              "content_urls": { "desktop": { "page": "https://es.wikipedia.org/wiki/Pink_Floyd" } }
+                            }
+                            """.trimIndent(),
+                        )
+                        url.contains("es.wiki.test") && url.contains("(banda)") -> jsonResponse(
+                            req,
+                            200,
+                            """
+                            {
+                              "type": "standard",
+                              "title": "Soda Stereo (banda)",
+                              "extract": "Banda argentina de rock.",
+                              "content_urls": { "desktop": { "page": "https://es.wikipedia.org/wiki/Soda_Stereo" } }
+                            }
+                            """.trimIndent(),
+                        )
+                        else -> jsonResponse(req, 404, "{}")
+                    }
+                },
+            )
+            .build()
+
+        val client = WikipediaApiClient(
+            okHttpClient = okHttp,
+            json = json,
+            wikidataBaseUrl = "https://wikidata.test",
+            wikipediaBaseUrlForLang = { lang -> "https://$lang.wiki.test" },
+            userAgent = "SimpleMusicTest/0.4.0",
+        )
+
+        // Even when MusicBrainz passes an English Wikipedia URL, Spanish users must get eswiki via Wikidata first.
+        val bio = client.fetchArtistBio(
+            artistName = "Pink Floyd",
+            wikidataId = "Q2306",
+            wikipediaUrl = "https://en.wikipedia.org/wiki/Pink_Floyd",
+            preferredLang = "es",
+        ).getOrThrow()
+
+        assertNotNull(bio)
+        assertTrue(bio!!.extract.contains("británica"))
+        assertTrue(requestedUrls.none { it.contains("en.wiki.test") })
+
+        // Title probe fallback in Spanish must probe "(banda)" instead of English "(band)".
+        val probeBio = client.fetchArtistBio(
+            artistName = "Soda Stereo",
+            wikidataId = null,
+            wikipediaUrl = null,
+            preferredLang = "es",
+        ).getOrThrow()
+        assertNotNull(probeBio)
+        assertTrue(probeBio!!.extract.contains("argentina"))
+    }
+
+    @Test
+    fun lastFm_filtersPlaceholderStarImageAndStripsSpanishFooter() = runTest {
+        val okHttp = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    jsonResponse(
+                        chain.request(),
+                        200,
+                        """
+                        {
+                          "artist": {
+                            "name": "Caifanes",
+                            "url": "https://www.last.fm/music/Caifanes",
+                            "bio": { "summary": "Banda mexicana de rock. <a href=\"https://www.last.fm/es/music/Caifanes\">Más información en Last.fm</a>." },
+                            "similar": {
+                              "artist": [
+                                {
+                                  "name": "Jaguares",
+                                  "image": [
+                                    { "#text": "https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png", "size": "extralarge" }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                },
+            )
+            .build()
+
+        val client = LastFmApiClient(okHttp, json, "https://lastfm.test", "SimpleMusicTest/0.4.0")
+        val info = client.getArtistInfo("Caifanes", "key-123", lang = "es").getOrThrow()
+        assertNotNull(info)
+        assertEquals("Banda mexicana de rock.", info!!.biography)
+        assertEquals(1, info.similarArtists.size)
+        assertEquals("Jaguares", info.similarArtists.first().name)
+        assertEquals(null, info.similarArtists.first().imageUrl)
+    }
+
     private fun jsonResponse(req: Request, code: Int, body: String): Response =
         Response.Builder()
             .request(req)

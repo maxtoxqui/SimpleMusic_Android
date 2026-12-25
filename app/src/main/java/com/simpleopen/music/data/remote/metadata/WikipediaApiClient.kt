@@ -11,7 +11,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.net.URLDecoder
-import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -98,16 +97,17 @@ class WikipediaApiClient internal constructor(
         val fallbackLangs = if (lang == "es") listOf("es", "en") else listOf("en")
 
         try {
-            // 1. Direct Wikipedia URL relation from MusicBrainz
-            if (!wikipediaUrl.isNullOrBlank()) {
-                val parsed = parseWikipediaUrl(wikipediaUrl)
-                if (parsed != null) {
-                    val direct = fetchSummary(parsed.first, parsed.second)
-                    if (direct != null) return@withContext Result.success(direct)
-                }
+            val parsedDirectUrl = wikipediaUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { parseWikipediaUrl(it) }
+
+            // 1. Direct Wikipedia URL relation from MusicBrainz when it already matches the preferred language
+            if (parsedDirectUrl != null && parsedDirectUrl.first == lang) {
+                val direct = fetchSummary(parsedDirectUrl.first, parsedDirectUrl.second)
+                if (direct != null) return@withContext Result.success(direct)
             }
 
-            // 2. Wikidata Q-ID -> localized sitelink -> REST summary
+            // 2. Wikidata Q-ID -> localized sitelink -> REST summary (respects preferredLang before English URL fallback)
             if (!wikidataId.isNullOrBlank()) {
                 val sitelinks = fetchWikidataSitelinks(wikidataId)
                 for (candidateLang in fallbackLangs) {
@@ -119,14 +119,28 @@ class WikipediaApiClient internal constructor(
                 }
             }
 
-            // 3. Direct summary title probes (skipping disambiguation pages)
+            // 3. Direct Wikipedia URL relation in another language as fallback (e.g., English URL when eswiki absent)
+            if (parsedDirectUrl != null && parsedDirectUrl.first != lang) {
+                val direct = fetchSummary(parsedDirectUrl.first, parsedDirectUrl.second)
+                if (direct != null) return@withContext Result.success(direct)
+            }
+
+            // 4. Direct summary title probes (localized disambiguation suffixes, skipping disambiguation pages)
             if (cleanName.isNotEmpty()) {
-                val titleProbes = listOf(
-                    "$cleanName (band)",
-                    "$cleanName (musician)",
-                    cleanName,
-                )
                 for (candidateLang in fallbackLangs) {
+                    val titleProbes = if (candidateLang == "es") {
+                        listOf(
+                            "$cleanName (banda)",
+                            "$cleanName (músico)",
+                            cleanName,
+                        )
+                    } else {
+                        listOf(
+                            "$cleanName (band)",
+                            "$cleanName (musician)",
+                            cleanName,
+                        )
+                    }
                     for (probeTitle in titleProbes) {
                         val summary = fetchSummary(candidateLang, probeTitle)
                         if (summary != null) return@withContext Result.success(summary)
@@ -169,9 +183,10 @@ class WikipediaApiClient internal constructor(
     private fun fetchSummary(lang: String, rawTitle: String): WikipediaBioResult? {
         val normalizedTitle = rawTitle.trim().replace(' ', '_')
         if (normalizedTitle.isEmpty()) return null
-        val encoded = URLEncoder.encode(normalizedTitle, StandardCharsets.UTF_8.name())
-            .replace("+", "%20")
-        val url = "${wikipediaBaseUrlForLang(lang)}/api/rest_v1/page/summary/$encoded"
+        val url = wikipediaBaseUrlForLang(lang).toHttpUrlOrNull()?.newBuilder()
+            ?.addPathSegments("api/rest_v1/page/summary")
+            ?.addPathSegment(normalizedTitle)
+            ?.build() ?: return null
 
         val request = Request.Builder()
             .url(url)
@@ -181,7 +196,7 @@ class WikipediaApiClient internal constructor(
             .build()
 
         okHttpClient.newCall(request).execute().use { response ->
-            if (response.code == 404) return null
+            if (response.code == 404 || response.code == 410) return null
             if (!response.isSuccessful) {
                 throw IOException("Wikipedia summary returned HTTP ${response.code}")
             }

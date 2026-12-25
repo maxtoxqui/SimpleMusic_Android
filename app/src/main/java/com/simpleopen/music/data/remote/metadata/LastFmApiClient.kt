@@ -134,7 +134,9 @@ class LastFmApiClient internal constructor(
             val similar = artist.similar?.artist.orEmpty()
                 .filter { it.name.isNotBlank() }
                 .map { sim ->
-                    val img = sim.image.lastOrNull { it.url.isNotBlank() }?.url
+                    val img = sim.image
+                        .lastOrNull { it.url.isNotBlank() && !isPlaceholderImage(it.url) }
+                        ?.url
                     SimilarArtistInfo(name = sim.name.trim(), imageUrl = img)
                 }
             Result.success(
@@ -212,18 +214,27 @@ class LastFmApiClient internal constructor(
 
     companion object {
         const val DEFAULT_BASE_URL = "https://ws.audioscrobbler.com"
+        private const val LASTFM_PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f"
         private val DEFAULT_USER_AGENT: String
             get() = "SimpleMusic/${BuildConfig.VERSION_NAME} (https://github.com/maxtoxqui/SimpleMusic_Android)"
 
+        private val LASTFM_FOOTER_LINK_REGEX = Regex(
+            """<a\b[^>]*href\s*=\s*["'][^"']*last\.fm[^"']*["'][^>]*>.*?</a>\.?""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
         private val LASTFM_READ_MORE_REGEX = Regex(
-            """<a\b[^>]*>.*?Read more on Last\.fm.*?</a>\.?""",
+            """<a\b[^>]*>.*?(?:Read more on Last\.fm|Más información en Last\.fm).*?</a>\.?""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
         )
         private val ANY_HTML_TAG_REGEX = Regex("""<[^>]+>""")
         private val MULTI_SPACE_REGEX = Regex("""\s+""")
 
+        internal fun isPlaceholderImage(url: String): Boolean =
+            url.contains(LASTFM_PLACEHOLDER_HASH, ignoreCase = true)
+
         internal fun sanitizeLastFmBio(raw: String): String {
-            return LASTFM_READ_MORE_REGEX.replace(raw, "")
+            return LASTFM_FOOTER_LINK_REGEX.replace(raw, "")
+                .let { LASTFM_READ_MORE_REGEX.replace(it, "") }
                 .let { ANY_HTML_TAG_REGEX.replace(it, " ") }
                 .replace("&amp;", "&")
                 .replace("&quot;", "\"")

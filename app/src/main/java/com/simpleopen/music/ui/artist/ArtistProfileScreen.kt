@@ -201,9 +201,17 @@ fun ArtistProfileScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val presentLabel = stringResource(R.string.artist_active_present)
+                        val localizedActiveYears = profile?.activeYears?.takeIf { it.isNotBlank() }?.let { raw ->
+                            if (raw.endsWith("–present")) {
+                                raw.removeSuffix("present") + presentLabel
+                            } else {
+                                raw
+                            }
+                        }
                         val originMeta = listOfNotNull(
                             profile?.countryOrArea?.takeIf { it.isNotBlank() },
-                            profile?.activeYears?.takeIf { it.isNotBlank() },
+                            localizedActiveYears,
                         ).joinToString(" · ")
                         if (originMeta.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(4.dp))
@@ -587,14 +595,20 @@ private fun ArtistBiographyCard(
 
                 !profile?.biography.isNullOrBlank() -> {
                     val bioText = profile!!.biography!!
+                    var hasVisualOverflow by remember(bioText) { mutableStateOf(false) }
                     Text(
                         text = bioText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (expanded) Int.MAX_VALUE else 3,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layoutResult ->
+                            if (!expanded) {
+                                hasVisualOverflow = layoutResult.hasVisualOverflow
+                            }
+                        },
                     )
-                    if (bioText.length > 160) {
+                    if (expanded || hasVisualOverflow) {
                         TextButton(
                             onClick = onToggleExpanded,
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
