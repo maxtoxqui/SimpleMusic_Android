@@ -106,6 +106,25 @@ class EmbeddedLyricsExtractorTest {
     }
 
     @Test
+    fun extract_mp4MultipleUdtaBoxes_searchesSubsequentSiblings() {
+        val lyrics = "[00:05.00]Second udta lyrics"
+        val emptyUdta = buildMp4Box("udta", buildMp4Box("free", ByteArray(4)))
+        val dataBox = buildMp4Box(
+            "data",
+            bigEndianInt(1) + bigEndianInt(0) + lyrics.toByteArray(StandardCharsets.UTF_8),
+        )
+        val lyrBox = buildMp4Box("\u00A9lyr", dataBox)
+        val ilstBox = buildMp4Box("ilst", lyrBox)
+        val metaBox = buildMp4Box("meta", ByteArray(4) + ilstBox)
+        val secondUdta = buildMp4Box("udta", metaBox)
+        val moovBox = buildMp4Box("moov", emptyUdta + secondUdta)
+        val ftypBox = buildMp4Box("ftyp", "M4A ".toByteArray(StandardCharsets.ISO_8859_1) + ByteArray(8))
+
+        val extracted = EmbeddedLyricsExtractor.extract(ByteArrayInputStream(ftypBox + moovBox), "m4a")
+        assertEquals(lyrics, extracted)
+    }
+
+    @Test
     fun extract_truncatedOrInvalidStreamReturnsNullSafely() {
         assertNull(EmbeddedLyricsExtractor.extract(ByteArrayInputStream(ByteArray(0)), "flac"))
         assertNull(EmbeddedLyricsExtractor.extract(ByteArrayInputStream("fLaC\u0084\u0000\u0000\u0020".toByteArray(StandardCharsets.ISO_8859_1)), "flac"))
