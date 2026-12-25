@@ -7,6 +7,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.QueueDao
@@ -14,6 +15,7 @@ import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
+import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistTrackEntity
@@ -31,8 +33,9 @@ import com.simpleopen.music.data.local.db.entity.TrackEntity
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         PendingStarEntity::class,
+        LyricsCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -44,6 +47,7 @@ abstract class SimpleMusicDatabase : RoomDatabase() {
     abstract fun serverDao(): ServerDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun pendingStarDao(): PendingStarDao
+    abstract fun lyricsCacheDao(): LyricsCacheDao
 
     companion object {
         const val DATABASE_NAME = "simple_music.db"
@@ -130,6 +134,28 @@ abstract class SimpleMusicDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_pending_stars_trackId` ON `pending_stars` (`trackId`)",
+                )
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lyrics_cache` (
+                        `trackId` INTEGER NOT NULL,
+                        `rawLrc` TEXT,
+                        `plainLyrics` TEXT,
+                        `source` TEXT NOT NULL,
+                        `isSynced` INTEGER NOT NULL,
+                        `isInstrumental` INTEGER NOT NULL,
+                        `fetchedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_lyrics_cache_fetchedAtEpochMs` ON `lyrics_cache` (`fetchedAtEpochMs`)",
                 )
             }
         }

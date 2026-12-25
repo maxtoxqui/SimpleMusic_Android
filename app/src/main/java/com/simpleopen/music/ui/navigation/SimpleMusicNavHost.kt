@@ -290,8 +290,10 @@ fun SimpleMusicAppRoot(
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         ) {
             val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+            val lyricsUiState by playerViewModel.lyricsUiState.collectAsStateWithLifecycle()
             NowPlayingSheet(
                 playbackState = playbackState,
+                lyricsUiState = lyricsUiState,
                 onCollapse = { isNowPlayingOpen = false },
                 onTogglePlayPause = playerViewModel::togglePlayPause,
                 onSeekTo = playerViewModel::seekTo,
@@ -328,6 +330,11 @@ fun SimpleMusicAppRoot(
                         launchSingleTop = true
                     }
                 },
+                onRefreshLyrics = playerViewModel::refreshLyrics,
+                onExportSidecarLrc = playerViewModel::exportCurrentLyricsToSidecar,
+                onExportLrcToUri = playerViewModel::exportCurrentLyricsToUri,
+                suggestedLrcFilename = playerViewModel::suggestedCurrentLrcFilename,
+                onShowMessage = showMessage,
             )
         }
     }

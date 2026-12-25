@@ -1,6 +1,9 @@
 package com.simpleopen.music.ui.player
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -48,10 +52,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.simpleopen.music.R
 import com.simpleopen.music.domain.model.PlaybackState
 import com.simpleopen.music.domain.model.RepeatMode
+import com.simpleopen.music.domain.model.SidecarWriteResult
 import com.simpleopen.music.ui.components.ArtworkFallbackType
 import com.simpleopen.music.ui.components.ArtworkImage
 import com.simpleopen.music.ui.components.AudioQualityBadge
@@ -69,6 +76,7 @@ import com.simpleopen.music.ui.components.formatRemainingDuration
 @Composable
 fun NowPlayingSheet(
     playbackState: PlaybackState,
+    lyricsUiState: LyricsUiState,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -93,13 +101,71 @@ fun NowPlayingSheet(
     onClearLoop: () -> Unit,
     onGoToArtist: (Long) -> Unit,
     onGoToAlbum: (Long) -> Unit,
+    onRefreshLyrics: () -> Unit,
+    onExportSidecarLrc: ((SidecarWriteResult) -> Unit) -> Unit,
+    onExportLrcToUri: (Uri, (Result<Unit>) -> Unit) -> Unit,
+    suggestedLrcFilename: () -> String,
+    onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onCollapse)
-
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showControlsSheet by remember { mutableStateOf(false) }
+
+    BackHandler {
+        if (showLyrics) {
+            showLyrics = false
+        } else {
+            onCollapse()
+        }
+    }
+
+    val resources = LocalContext.current.resources
+    val createLrcLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            val fileName = suggestedLrcFilename()
+            onExportLrcToUri(uri) { result ->
+                result.fold(
+                    onSuccess = {
+                        onShowMessage(resources.getString(R.string.lyrics_save_success, fileName))
+                    },
+                    onFailure = { err ->
+                        onShowMessage(
+                            resources.getString(
+                                R.string.lyrics_save_error,
+                                err.message ?: err.javaClass.simpleName,
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    val handleExportLrc: () -> Unit = {
+        onExportSidecarLrc { writeResult ->
+            when (writeResult) {
+                is SidecarWriteResult.Success -> {
+                    onShowMessage(
+                        resources.getString(R.string.lyrics_save_success, writeResult.locationLabel),
+                    )
+                }
+
+                is SidecarWriteResult.RequiresSafPicker -> {
+                    createLrcLauncher.launch(suggestedLrcFilename())
+                }
+
+                is SidecarWriteResult.Error -> {
+                    onShowMessage(
+                        resources.getString(R.string.lyrics_save_error, writeResult.message),
+                    )
+                }
+            }
+        }
+    }
 
     val track = playbackState.currentTrack
 
@@ -112,7 +178,6 @@ fun NowPlayingSheet(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -129,7 +194,9 @@ fun NowPlayingSheet(
                     )
                 }
                 Text(
-                    text = stringResource(R.string.player_now_playing),
+                    text = stringResource(
+                        if (showLyrics) R.string.lyrics_title else R.string.player_now_playing,
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -137,10 +204,24 @@ fun NowPlayingSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.size(48.dp))
+                if (track != null) {
+                    IconButton(onClick = { showLyrics = !showLyrics }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = stringResource(
+                                if (showLyrics) R.string.lyrics_hide_cd else R.string.lyrics_show_cd,
+                            ),
+                            tint = if (showLyrics) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(48.dp))
+                }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
 
             if (track == null) {
                 Box(
@@ -155,7 +236,155 @@ fun NowPlayingSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else if (showLyrics) {
+                // Non-scrollable container so SyncedLyricsView's LazyColumn never nests in verticalScroll.
+                Text(
+                    text = "${track.title.ifBlank { stringResource(R.string.unknown_title) }} · ${track.artistName.ifBlank { stringResource(R.string.unknown_artist) }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                SyncedLyricsView(
+                    lyricsUiState = lyricsUiState,
+                    positionMs = playbackState.positionMs,
+                    onSeekTo = onSeekTo,
+                    onRefresh = onRefreshLyrics,
+                    onExportLrc = handleExportLrc,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val durationMs = playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs.coerceAtLeast(1L)
+                var isScrubbing by remember(track.id) { mutableStateOf(false) }
+                var scrubPositionMs by remember(track.id) { mutableFloatStateOf(0f) }
+                val displayedPosMs = if (isScrubbing) {
+                    scrubPositionMs.toLong()
+                } else {
+                    playbackState.positionMs.coerceIn(0L, durationMs)
+                }
+                Slider(
+                    value = displayedPosMs.toFloat(),
+                    onValueChange = { value ->
+                        isScrubbing = true
+                        scrubPositionMs = value
+                    },
+                    onValueChangeFinished = {
+                        isScrubbing = false
+                        onSeekTo(scrubPositionMs.toLong())
+                    },
+                    valueRange = 0f..durationMs.toFloat(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = formatDuration(displayedPosMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = formatRemainingDuration(displayedPosMs, durationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onToggleShuffle) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = stringResource(R.string.player_shuffle_cd),
+                            tint = if (playbackState.isShuffleEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    IconButton(
+                        onClick = onSkipPrevious,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = stringResource(R.string.player_previous_cd),
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                    FilledIconButton(
+                        onClick = onTogglePlayPause,
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier.size(60.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.isPlaying) {
+                                Icons.Rounded.Pause
+                            } else {
+                                Icons.Rounded.PlayArrow
+                            },
+                            contentDescription = stringResource(
+                                if (playbackState.isPlaying) {
+                                    R.string.player_pause_cd
+                                } else {
+                                    R.string.player_play_cd
+                                },
+                            ),
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onSkipNext,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.player_next_cd),
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                    IconButton(onClick = onCycleRepeatMode) {
+                        val repeatIcon = when (playbackState.repeatMode) {
+                            RepeatMode.ONE -> Icons.Rounded.RepeatOne
+                            RepeatMode.OFF, RepeatMode.ALL -> Icons.Rounded.Repeat
+                        }
+                        val repeatTint = when (playbackState.repeatMode) {
+                            RepeatMode.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+                            RepeatMode.ALL, RepeatMode.ONE -> MaterialTheme.colorScheme.primary
+                        }
+                        Icon(
+                            imageVector = repeatIcon,
+                            contentDescription = stringResource(R.string.player_repeat_cd),
+                            tint = repeatTint,
+                        )
+                    }
+                }
             } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
                 // Large rounded album artwork
                 ArtworkImage(
                     artworkUri = track.artworkUri,
@@ -438,6 +667,7 @@ fun NowPlayingSheet(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
     }

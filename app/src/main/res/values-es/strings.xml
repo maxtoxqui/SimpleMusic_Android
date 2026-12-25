@@ -371,4 +371,29 @@
     <string name="playlist_sync_disabled">Sincronización con Subsonic desactivada</string>
     <string name="server_saved_toast">Servidor guardado</string>
     <string name="server_deleted_toast">Servidor eliminado</string>
+
+    <!-- M3: Synced Lyrics -->
+    <string name="lyrics_title">Letras</string>
+    <string name="lyrics_show_cd">Mostrar letras</string>
+    <string name="lyrics_hide_cd">Ocultar letras</string>
+    <string name="lyrics_loading">Cargando letras…</string>
+    <string name="lyrics_not_found">No se encontraron letras</string>
+    <string name="lyrics_not_found_subtitle">Intenta buscar en línea de nuevo o añade un archivo .lrc junto a esta canción</string>
+    <string name="lyrics_offline_unavailable">El modo solo sin conexión está activado. Solo se muestran archivos .lrc locales, etiquetas incrustadas y letras en caché.</string>
+    <string name="lyrics_instrumental">Instrumental</string>
+    <string name="lyrics_instrumental_subtitle">Esta pista no tiene letra vocal</string>
+    <string name="lyrics_unsynced_badge">Sin sincronizar</string>
+    <string name="lyrics_source_sidecar">Archivo .lrc</string>
+    <string name="lyrics_source_embedded">Incrustada</string>
+    <string name="lyrics_source_subsonic">Subsonic</string>
+    <string name="lyrics_source_lrclib">LRCLIB</string>
+    <string name="lyrics_source_cached">En caché</string>
+    <string name="lyrics_refresh_cd">Actualizar letras</string>
+    <string name="lyrics_save_lrc">Guardar .lrc</string>
+    <string name="lyrics_save_lrc_cd">Guardar letras como archivo .lrc</string>
+    <string name="lyrics_save_success">Guardado %1$s</string>
+    <string name="lyrics_save_error">No se pudo guardar .lrc: %1$s</string>
+    <string name="lyrics_search_online">Buscar en línea</string>
+    <string name="lyrics_sync_jump">Ir a la línea actual</string>
+    <string name="lyrics_error">No se pudieron cargar las letras: %1$s</string>
 </resources>

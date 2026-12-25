@@ -371,4 +371,29 @@
     <string name="playlist_sync_disabled">Subsonic sync disabled</string>
     <string name="server_saved_toast">Server saved</string>
     <string name="server_deleted_toast">Server removed</string>
+
+    <!-- M3: Synced Lyrics -->
+    <string name="lyrics_title">Lyrics</string>
+    <string name="lyrics_show_cd">Show lyrics</string>
+    <string name="lyrics_hide_cd">Hide lyrics</string>
+    <string name="lyrics_loading">Loading lyrics…</string>
+    <string name="lyrics_not_found">No lyrics found</string>
+    <string name="lyrics_not_found_subtitle">Try searching online again or add a matching .lrc file next to this song</string>
+    <string name="lyrics_offline_unavailable">Offline Only mode is enabled. Only local .lrc files, embedded tags, and cached lyrics are shown.</string>
+    <string name="lyrics_instrumental">Instrumental</string>
+    <string name="lyrics_instrumental_subtitle">This track has no vocal lyrics</string>
+    <string name="lyrics_unsynced_badge">Unsynced</string>
+    <string name="lyrics_source_sidecar">.lrc file</string>
+    <string name="lyrics_source_embedded">Embedded</string>
+    <string name="lyrics_source_subsonic">Subsonic</string>
+    <string name="lyrics_source_lrclib">LRCLIB</string>
+    <string name="lyrics_source_cached">Cached</string>
+    <string name="lyrics_refresh_cd">Refresh lyrics</string>
+    <string name="lyrics_save_lrc">Save .lrc</string>
+    <string name="lyrics_save_lrc_cd">Save lyrics as .lrc file</string>
+    <string name="lyrics_save_success">Saved %1$s</string>
+    <string name="lyrics_save_error">Could not save .lrc: %1$s</string>
+    <string name="lyrics_search_online">Search online</string>
+    <string name="lyrics_sync_jump">Jump to current</string>
+    <string name="lyrics_error">Could not load lyrics: %1$s</string>
 </resources>

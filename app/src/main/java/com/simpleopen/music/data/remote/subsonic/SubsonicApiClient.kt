@@ -1,5 +1,6 @@
 package com.simpleopen.music.data.remote.subsonic
 
+import com.simpleopen.music.domain.lyrics.LrcParser
 import com.simpleopen.music.domain.model.StreamingQuality
 import com.simpleopen.music.domain.model.SubsonicServer
 import kotlinx.coroutines.Dispatchers
@@ -183,6 +184,67 @@ class SubsonicApiClient @Inject constructor(
         extraParams = listOf("id" to artistId, "count" to count.toString()),
     ).map { body ->
         body.similarSongs2?.song.orEmpty().map { it.toModel() }
+    }
+
+    suspend fun getLyricsBySongId(
+        server: SubsonicServer,
+        songId: String,
+    ): Result<SubsonicLyricsResult?> = executeRequest(
+        server = server,
+        endpoint = "getLyricsBySongId",
+        extraParams = listOf("id" to songId),
+    ).map { body ->
+        val entries = body.lyricsList?.structuredLyrics.orEmpty()
+            .filter { it.line.isNotEmpty() }
+        if (entries.isEmpty()) return@map null
+
+        val chosen = entries.firstOrNull { entry ->
+            entry.synced && entry.line.any { it.value.isNotBlank() }
+        } ?: entries.firstOrNull { entry ->
+            entry.line.any { it.value.isNotBlank() }
+        } ?: return@map null
+
+        if (chosen.synced && chosen.line.any { it.start != null }) {
+            val offsetMs = chosen.offset ?: 0L
+            val lrc = buildString {
+                if (offsetMs != 0L) {
+                    append("[offset:").append(offsetMs).appendLine("]")
+                }
+                for (line in chosen.line) {
+                    val startMs = (line.start ?: 0L).coerceAtLeast(0L)
+                    append(LrcParser.formatTimestamp(startMs))
+                    appendLine(line.value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' '))
+                }
+            }.trim()
+            SubsonicLyricsResult(syncedLrc = lrc, plainLyrics = null)
+        } else {
+            val plain = chosen.line.joinToString("\n") { it.value }.trim()
+            if (plain.isEmpty()) null else SubsonicLyricsResult(syncedLrc = null, plainLyrics = plain)
+        }
+    }
+
+    suspend fun getLegacyLyrics(
+        server: SubsonicServer,
+        artist: String?,
+        title: String?,
+    ): Result<SubsonicLyricsResult?> {
+        val params = buildList {
+            if (!artist.isNullOrBlank()) add("artist" to artist)
+            if (!title.isNullOrBlank()) add("title" to title)
+        }
+        if (params.isEmpty()) return Result.success(null)
+        return executeRequest(
+            server = server,
+            endpoint = "getLyrics",
+            extraParams = params,
+        ).map { body ->
+            val raw = body.lyrics?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return@map null
+            if (LrcParser.hasSyncedTimestamps(raw)) {
+                SubsonicLyricsResult(syncedLrc = raw, plainLyrics = null)
+            } else {
+                SubsonicLyricsResult(syncedLrc = null, plainLyrics = raw)
+            }
+        }
     }
 
     data class ResolvedStreamTarget(

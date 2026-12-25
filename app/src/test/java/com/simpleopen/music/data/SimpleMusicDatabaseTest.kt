@@ -7,12 +7,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
+import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
 import com.simpleopen.music.data.local.db.entity.QueueItemEntity
 import com.simpleopen.music.data.local.db.entity.ServerEntity
 import com.simpleopen.music.data.local.db.entity.TrackEntity
 import com.simpleopen.music.domain.model.DownloadStatus
+import com.simpleopen.music.domain.model.LyricsSource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -439,9 +441,12 @@ class SimpleMusicDatabaseTest {
             v1Db.version = 1
         }
 
-        // Open with Room v2 + MIGRATION_1_2 — Room validates every table, column, index, and FK!
+        // Open with Room v3 + MIGRATION_1_2 + MIGRATION_2_3 — Room validates every table, column, index, and FK!
         val migratedDb = Room.databaseBuilder(context, SimpleMusicDatabase::class.java, dbName)
-            .addMigrations(SimpleMusicDatabase.MIGRATION_1_2)
+            .addMigrations(
+                SimpleMusicDatabase.MIGRATION_1_2,
+                SimpleMusicDatabase.MIGRATION_2_3,
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -459,10 +464,59 @@ class SimpleMusicDatabaseTest {
             val playlistId = migratedDb.playlistDao().create(PlaylistEntity(name = "Migrated Playlist"))
             migratedDb.playlistDao().addTrackToPlaylist(playlistId, 42L)
             assertEquals(listOf(42L), migratedDb.playlistDao().getPlaylistTracks(playlistId).map { it.id })
+
+            migratedDb.lyricsCacheDao().upsert(
+                LyricsCacheEntity(
+                    trackId = 42L,
+                    rawLrc = "[00:01.00]Migrated",
+                    plainLyrics = null,
+                    source = LyricsSource.LRCLIB,
+                    isSynced = true,
+                    isInstrumental = false,
+                    fetchedAtEpochMs = 5_000L,
+                ),
+            )
+            assertEquals(1, migratedDb.lyricsCacheDao().count())
         } finally {
             migratedDb.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun lyricsCacheDao_upsertObserveAndTtlEviction() = runTest {
+        val dao = database.lyricsCacheDao()
+        dao.upsert(
+            LyricsCacheEntity(
+                trackId = 1L,
+                rawLrc = "[00:01.00]Old",
+                plainLyrics = null,
+                source = LyricsSource.LRCLIB,
+                isSynced = true,
+                fetchedAtEpochMs = 1_000L,
+            ),
+        )
+        dao.upsert(
+            LyricsCacheEntity(
+                trackId = 2L,
+                rawLrc = null,
+                plainLyrics = "Fresh plain",
+                source = LyricsSource.SUBSONIC,
+                isSynced = false,
+                fetchedAtEpochMs = 10_000L,
+            ),
+        )
+
+        assertEquals(2, dao.count())
+        assertEquals(LyricsSource.LRCLIB, dao.getByTrackId(1L)?.source)
+        assertEquals("Fresh plain", dao.observeByTrackId(2L).first()?.plainLyrics)
+
+        dao.deleteOlderThan(5_000L)
+        assertNull(dao.getByTrackId(1L))
+        assertNotNull(dao.getByTrackId(2L))
+
+        dao.deleteByTrackId(2L)
+        assertEquals(0, dao.count())
     }
 
     @Test

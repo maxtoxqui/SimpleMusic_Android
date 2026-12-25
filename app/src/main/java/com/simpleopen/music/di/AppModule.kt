@@ -10,11 +10,16 @@ import com.simpleopen.music.BuildConfig
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.QueueDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
+import com.simpleopen.music.data.local.lyrics.AndroidEmbeddedLyricsReader
+import com.simpleopen.music.data.local.lyrics.AndroidSidecarLrcStore
+import com.simpleopen.music.data.local.lyrics.EmbeddedLyricsReader
+import com.simpleopen.music.data.local.lyrics.SidecarLrcStore
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import dagger.Module
 import dagger.Provides
@@ -53,7 +58,10 @@ object AppModule {
         SimpleMusicDatabase::class.java,
         SimpleMusicDatabase.DATABASE_NAME,
     )
-        .addMigrations(SimpleMusicDatabase.MIGRATION_1_2)
+        .addMigrations(
+            SimpleMusicDatabase.MIGRATION_1_2,
+            SimpleMusicDatabase.MIGRATION_2_3,
+        )
         .build()
 
     @Provides
@@ -76,6 +84,21 @@ object AppModule {
 
     @Provides
     fun providePendingStarDao(database: SimpleMusicDatabase): PendingStarDao = database.pendingStarDao()
+
+    @Provides
+    fun provideLyricsCacheDao(database: SimpleMusicDatabase): LyricsCacheDao = database.lyricsCacheDao()
+
+    @Provides
+    @Singleton
+    fun provideEmbeddedLyricsReader(
+        impl: AndroidEmbeddedLyricsReader,
+    ): EmbeddedLyricsReader = impl
+
+    @Provides
+    @Singleton
+    fun provideSidecarLrcStore(
+        impl: AndroidSidecarLrcStore,
+    ): SidecarLrcStore = impl
 
     @Provides
     @Singleton

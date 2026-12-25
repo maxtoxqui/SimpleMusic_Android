@@ -23,6 +23,8 @@ data class SubsonicResponseBody(
     val playlists: SubsonicPlaylistsContainer? = null,
     val playlist: SubsonicPlaylistDetailDto? = null,
     val similarSongs2: SubsonicSimilarSongs2Container? = null,
+    val lyricsList: SubsonicLyricsListDto? = null,
+    val lyrics: SubsonicLegacyLyricsDto? = null,
 ) {
     val isOk: Boolean get() = status.equals("ok", ignoreCase = true)
 }
@@ -341,4 +343,37 @@ data class SubsonicPlaylistDetail(
     val coverArt: String? = null,
     val changed: String? = null,
     val songs: List<SubsonicSong> = emptyList(),
+)
+
+@Serializable
+data class SubsonicLyricsListDto(
+    val structuredLyrics: List<SubsonicStructuredLyricsDto> = emptyList(),
+)
+
+@Serializable
+data class SubsonicStructuredLyricsDto(
+    val displayArtist: String? = null,
+    val displayTitle: String? = null,
+    val lang: String? = null,
+    val offset: Long? = null,
+    val synced: Boolean = false,
+    val line: List<SubsonicStructuredLyricLineDto> = emptyList(),
+)
+
+@Serializable
+data class SubsonicStructuredLyricLineDto(
+    val start: Long? = null,
+    val value: String = "",
+)
+
+@Serializable
+data class SubsonicLegacyLyricsDto(
+    val artist: String? = null,
+    val title: String? = null,
+    val value: String? = null,
+)
+
+data class SubsonicLyricsResult(
+    val syncedLrc: String?,
+    val plainLyrics: String?,
 )
