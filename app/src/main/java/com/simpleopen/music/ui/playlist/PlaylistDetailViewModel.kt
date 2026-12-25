@@ -128,13 +128,22 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun moveTrack(from: Int, to: Int) {
         viewModelScope.launch {
-            playlistRepository.movePlaylistTrack(playlistId, from, to)
+            playlistRepository.movePlaylistTrack(
+                playlistId = playlistId,
+                from = from,
+                to = to,
+                offlineOnly = uiState.value.offlineOnlyMode,
+            )
         }
     }
 
     fun removeTrack(position: Int) {
         viewModelScope.launch {
-            playlistRepository.removeTrackFromPlaylist(playlistId, position)
+            playlistRepository.removeTrackFromPlaylist(
+                playlistId = playlistId,
+                position = position,
+                offlineOnly = uiState.value.offlineOnlyMode,
+            )
         }
     }
 

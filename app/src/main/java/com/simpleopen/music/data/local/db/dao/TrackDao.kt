@@ -160,4 +160,7 @@ interface TrackDao {
 
     @Query("SELECT * FROM tracks WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING', 'FAILED') ORDER BY normalizedTitle ASC")
     fun observeActiveDownloads(): Flow<List<TrackEntity>>
+
+    @Query("UPDATE tracks SET downloadStatus = 'NONE' WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING', 'FAILED')")
+    suspend fun resetNonDownloadedStatuses()
 }

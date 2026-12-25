@@ -11,6 +11,7 @@ import androidx.room.withTransaction
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
@@ -39,6 +40,7 @@ class LocalLibraryScanner @Inject constructor(
     private val trackDao: TrackDao,
     private val albumDao: AlbumDao,
     private val artistDao: ArtistDao,
+    private val playlistDao: PlaylistDao,
     private val preferencesRepository: PreferencesRepository,
 ) {
     private val scanMutex = Mutex()
@@ -94,11 +96,15 @@ class LocalLibraryScanner @Inject constructor(
                     }
                     // Rebuild albums and artists from full track table so M2 Subsonic tracks stay intact
                     val allTracks = trackDao.getAllTracks()
-                    val (_, allAlbums, allArtists) = if (allTracks.size == finalTracks.size) {
+                    val (normalizedAllTracks, allAlbums, allArtists) = if (allTracks.size == finalTracks.size) {
                         Triple(finalTracks, albums, artists)
                     } else {
                         buildRelationalEntities(allTracks)
                     }
+                    if (allTracks.size != finalTracks.size && normalizedAllTracks.isNotEmpty()) {
+                        trackDao.upsertAll(normalizedAllTracks)
+                    }
+                    playlistDao.pruneOrphanedPlaylistTracks()
                     albumDao.replaceAll(allAlbums)
                     artistDao.replaceAll(allArtists)
                 }

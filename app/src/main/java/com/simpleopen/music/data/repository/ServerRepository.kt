@@ -16,6 +16,7 @@ import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.data.remote.subsonic.SubsonicAuth
 import com.simpleopen.music.data.remote.subsonic.UnifiedLibraryMerger
 import com.simpleopen.music.domain.model.SubsonicServer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -76,7 +77,7 @@ class ServerRepository @Inject constructor(
         password: String,
         useLegacyAuth: Boolean = false,
     ): Result<Long> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val cleanName = name.trim()
             val cleanLocal = normalizeOptionalUrl(localUrl)
             val cleanRemote = normalizeOptionalUrl(remoteUrl)
@@ -101,8 +102,17 @@ class ServerRepository @Inject constructor(
                     createdAtEpochMs = System.currentTimeMillis(),
                 ),
             )
-            credentialVault.savePassword(serverId, password)
-            serverId
+            try {
+                credentialVault.savePassword(serverId, password)
+            } catch (vaultErr: Throwable) {
+                runCatching { serverDao.deleteById(serverId) }
+                throw vaultErr
+            }
+            Result.success(serverId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -115,7 +125,7 @@ class ServerRepository @Inject constructor(
         newPassword: String? = null,
         useLegacyAuth: Boolean = false,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val existing = serverDao.getById(id)
                 ?: throw IllegalArgumentException("Server not found: $id")
             val cleanName = name.trim()
@@ -142,6 +152,11 @@ class ServerRepository @Inject constructor(
                 credentialVault.savePassword(id, newPassword)
             }
             endpointResolver.invalidate(id)
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -161,6 +176,7 @@ class ServerRepository @Inject constructor(
             trackDao.deleteRemoteOnlyByServer(serverId)
             trackDao.detachServerFromDownloadedTracks(serverId)
             playlistDao.detachServerFromPlaylists(serverId)
+            playlistDao.pruneOrphanedPlaylistTracks()
             pendingStarDao.deleteByServer(serverId)
             serverDao.deleteById(serverId)
 
@@ -207,6 +223,26 @@ class ServerRepository @Inject constructor(
             useLegacyAuth = useLegacyAuth,
         )
         apiClient.ping(probeServer, plainPasswordOverride = password)
+    }
+
+    suspend fun testExistingServerConnection(
+        serverId: Long,
+        localUrl: String?,
+        remoteUrl: String?,
+        username: String,
+        useLegacyAuth: Boolean = false,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val storedPassword = credentialVault.getPassword(serverId)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Missing saved credentials for server"),
+            )
+        testConnection(
+            localUrl = localUrl,
+            remoteUrl = remoteUrl,
+            username = username,
+            password = storedPassword,
+            useLegacyAuth = useLegacyAuth,
+        )
     }
 
     /**
@@ -319,7 +355,7 @@ class ServerRepository @Inject constructor(
     }
 
     private suspend fun syncServerInternal(serverId: Long): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val serverEntity = serverDao.getById(serverId)
                 ?: throw IllegalArgumentException("Server not found: $serverId")
             val server = serverEntity.toDomain()
@@ -405,6 +441,9 @@ class ServerRepository @Inject constructor(
                 for (removedId in mergeResult.removedRemoteTrackIds) {
                     trackDao.deleteById(removedId)
                 }
+                if (mergeResult.removedRemoteTrackIds.isNotEmpty()) {
+                    playlistDao.pruneOrphanedPlaylistTracks()
+                }
 
                 val (normalizedTracks, albums, artistEntities) =
                     UnifiedLibraryMerger.buildRelationalEntities(mergeResult.mergedTracks)
@@ -420,7 +459,11 @@ class ServerRepository @Inject constructor(
             // Flush any stars queued while sync was in progress
             flushPendingStarsForServer(server)
 
-            syncedCount
+            Result.success(syncedCount)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 

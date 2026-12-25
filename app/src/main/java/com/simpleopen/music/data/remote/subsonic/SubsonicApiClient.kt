@@ -185,6 +185,38 @@ class SubsonicApiClient @Inject constructor(
         body.similarSongs2?.song.orEmpty().map { it.toModel() }
     }
 
+    data class ResolvedStreamTarget(
+        val server: SubsonicServer,
+        val baseUrl: String,
+        val password: String,
+    ) {
+        fun buildStreamUrl(
+            songId: String,
+            quality: StreamingQuality = StreamingQuality.RAW,
+        ): String = SubsonicAuth.buildStreamUrl(
+            baseUrl = baseUrl,
+            songId = songId,
+            username = server.username,
+            password = password,
+            quality = quality,
+            useLegacyAuth = server.useLegacyAuth,
+        )
+    }
+
+    /**
+     * Resolves the active base URL and decrypted password for [server] once so callers building
+     * stream URLs for a large queue avoid repeated Keystore decryptions and endpoint lookups.
+     */
+    suspend fun resolveStreamTarget(server: SubsonicServer): ResolvedStreamTarget? {
+        val password = credentialVault.getPassword(server.id) ?: return null
+        val baseUrl = endpointResolver.resolveBaseUrl(server) ?: return null
+        return ResolvedStreamTarget(
+            server = server,
+            baseUrl = baseUrl,
+            password = password,
+        )
+    }
+
     /**
      * Builds an authenticated `/rest/stream` URL for playback using the active endpoint
      * and requested [quality] (e.g. `format=raw` on Wi-Fi or `format=opus&maxBitRate=192` on cellular).
@@ -194,16 +226,7 @@ class SubsonicApiClient @Inject constructor(
         songId: String,
         quality: StreamingQuality = StreamingQuality.RAW,
     ): String? {
-        val password = credentialVault.getPassword(server.id) ?: return null
-        val baseUrl = endpointResolver.resolveBaseUrl(server) ?: return null
-        return SubsonicAuth.buildStreamUrl(
-            baseUrl = baseUrl,
-            songId = songId,
-            username = server.username,
-            password = password,
-            quality = quality,
-            useLegacyAuth = server.useLegacyAuth,
-        )
+        return resolveStreamTarget(server)?.buildStreamUrl(songId = songId, quality = quality)
     }
 
     /**

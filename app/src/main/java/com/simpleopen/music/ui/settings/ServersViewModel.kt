@@ -2,7 +2,6 @@ package com.simpleopen.music.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.data.repository.ServerRepository
 import com.simpleopen.music.domain.model.SubsonicServer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -24,7 +23,6 @@ sealed interface ConnectionTestState {
 @HiltViewModel
 class ServersViewModel @Inject constructor(
     private val serverRepository: ServerRepository,
-    private val apiClient: SubsonicApiClient,
 ) : ViewModel() {
 
     val servers: StateFlow<List<SubsonicServer>> = serverRepository.observeServers()
@@ -53,15 +51,13 @@ class ServersViewModel @Inject constructor(
         viewModelScope.launch {
             _connectionTestState.value = ConnectionTestState.Testing
             val result = if (existingServerId != null && password.isEmpty()) {
-                val probe = SubsonicServer(
-                    id = existingServerId,
-                    name = "",
-                    localUrl = localUrl?.trim()?.takeIf { it.isNotEmpty() },
-                    remoteUrl = remoteUrl?.trim()?.takeIf { it.isNotEmpty() },
-                    username = username.trim(),
+                serverRepository.testExistingServerConnection(
+                    serverId = existingServerId,
+                    localUrl = localUrl,
+                    remoteUrl = remoteUrl,
+                    username = username,
                     useLegacyAuth = useLegacyAuth,
                 )
-                apiClient.ping(probe, plainPasswordOverride = null)
             } else {
                 serverRepository.testConnection(
                     localUrl = localUrl,
