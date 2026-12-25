@@ -186,6 +186,27 @@ class SubsonicApiClient @Inject constructor(
         body.similarSongs2?.song.orEmpty().map { it.toModel() }
     }
 
+    suspend fun searchArtists(
+        server: SubsonicServer,
+        query: String,
+        count: Int = 5,
+    ): Result<List<SubsonicArtistSummary>> {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return Result.success(emptyList())
+        return executeRequest(
+            server = server,
+            endpoint = "search3",
+            extraParams = listOf(
+                "query" to cleanQuery,
+                "artistCount" to count.toString(),
+                "albumCount" to "0",
+                "songCount" to "0",
+            ),
+        ).map { body ->
+            body.searchResult3?.artist.orEmpty().map { it.toModel() }
+        }
+    }
+
     suspend fun getArtistInfo2(
         server: SubsonicServer,
         artistId: String,
@@ -196,17 +217,7 @@ class SubsonicApiClient @Inject constructor(
         extraParams = listOf("id" to artistId, "count" to count.toString()),
     ).map { body ->
         val dto = body.artistInfo2 ?: return@map null
-        val cleanBio = dto.biography
-            ?.replace(Regex("""<a\b[^>]*>.*?</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
-            ?.replace(Regex("""<[^>]+>"""), " ")
-            ?.replace("&amp;", "&")
-            ?.replace("&quot;", "\"")
-            ?.replace("&#39;", "'")
-            ?.replace("&lt;", "<")
-            ?.replace("&gt;", ">")
-            ?.replace(Regex("""\s+"""), " ")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        val cleanBio = dto.biography?.let(::sanitizeBiography)?.takeIf { it.isNotEmpty() }
         val image = dto.largeImageUrl?.takeIf { it.isNotBlank() }
             ?: dto.mediumImageUrl?.takeIf { it.isNotBlank() }
             ?: dto.smallImageUrl?.takeIf { it.isNotBlank() }
@@ -464,5 +475,26 @@ class SubsonicApiClient @Inject constructor(
                 body
             }
         }
+    }
+
+    companion object {
+        private val ANCHOR_TAG_REGEX = Regex(
+            """<a\b[^>]*>.*?</a>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+        private val ANY_HTML_TAG_REGEX = Regex("""<[^>]+>""")
+        private val MULTI_SPACE_REGEX = Regex("""\s+""")
+
+        internal fun sanitizeBiography(raw: String): String = ANCHOR_TAG_REGEX.replace(raw, "")
+            .let { ANY_HTML_TAG_REGEX.replace(it, " ") }
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .let { MULTI_SPACE_REGEX.replace(it, " ") }
+            .trim()
     }
 }

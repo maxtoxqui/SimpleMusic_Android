@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -59,7 +60,11 @@ class ListenBrainzApiClient internal constructor(
         if (cleanMbid.isEmpty()) return@withContext Result.success(emptyList())
 
         try {
-            val url = "$baseUrl/1/popularity/top-recordings-for-artist/$cleanMbid"
+            val url = baseUrl.toHttpUrlOrNull()?.newBuilder()
+                ?.addPathSegments("1/popularity/top-recordings-for-artist")
+                ?.addPathSegment(cleanMbid)
+                ?.build()
+                ?: return@withContext Result.failure(IllegalArgumentException("Invalid ListenBrainz baseUrl"))
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)

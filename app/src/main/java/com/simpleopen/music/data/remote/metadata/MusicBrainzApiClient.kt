@@ -117,7 +117,8 @@ class MusicBrainzApiClient internal constructor(
                 val best = selectBestArtistMatch(cleanName, searchResponse.artists)
                     ?: return@withContext Result.success(null)
 
-                val detailUrl = "$baseUrl/ws/2/artist/${best.id}".toHttpUrlOrNull()?.newBuilder()
+                val detailUrl = "$baseUrl/ws/2/artist".toHttpUrlOrNull()?.newBuilder()
+                    ?.addPathSegment(best.id)
                     ?.addQueryParameter("inc", "url-rels")
                     ?.addQueryParameter("fmt", "json")
                     ?.build()
@@ -149,7 +150,7 @@ class MusicBrainzApiClient internal constructor(
     private suspend fun executeRateLimitedGet(url: String): String? {
         rateLimitMutex.withLock {
             val now = clockMs()
-            val elapsed = now - lastRequestAtMs
+            val elapsed = (now - lastRequestAtMs).coerceAtLeast(0L)
             if (lastRequestAtMs > 0L && elapsed < minIntervalMs) {
                 delayFn(minIntervalMs - elapsed)
             }

@@ -424,6 +424,7 @@
     <string name="artist_similar_artists_header">Artistas similares</string>
     <string name="artist_in_library_badge">En tu biblioteca</string>
     <string name="artist_all_songs_header">Todas las canciones</string>
+    <string name="artist_active_present">presente</string>
 
     <!-- M4: Settings Artist Metadata -->
     <string name="settings_section_metadata">Metadatos de artistas</string>

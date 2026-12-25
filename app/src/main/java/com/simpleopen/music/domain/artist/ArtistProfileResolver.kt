@@ -27,9 +27,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Resolves hybrid Artist Profile data with a 7-day Room cache and Offline-Only guard:
- * - Bio priority: Wikipedia (via MusicBrainz/Wikidata or direct probe) > Last.fm (optional key) > Subsonic
- * - Community top songs priority: ListenBrainz > Last.fm (optional key) > Subsonic `getTopSongs`
+ * Resolves hybrid Artist Profile data with a 7-day positive / 24-hour negative Room cache and Offline-Only guard:
+ * - Bio priority: Wikipedia (via MusicBrainz/Wikidata or direct probe) > Subsonic `getArtistInfo2` > Last.fm (optional key)
+ * - Community top songs priority: ListenBrainz > Subsonic `getTopSongs` > Last.fm (optional key)
+ * - Similar artists: Subsonic `getArtistInfo2` + Last.fm (optional key fallback)
  */
 @Singleton
 class ArtistProfileResolver internal constructor(
@@ -83,7 +84,8 @@ class ArtistProfileResolver internal constructor(
         val now = clockMs()
         if (!forceRefresh && cachedEntity != null) {
             val ageMs = (now - cachedEntity.fetchedAtEpochMs).coerceAtLeast(0L)
-            if (ageMs < CACHE_TTL_MS) {
+            val ttlMs = if (cachedEntity.hasContent()) CACHE_TTL_MS else NEGATIVE_CACHE_TTL_MS
+            if (ageMs < ttlMs) {
                 return@withContext cachedEntity.toProfileData(fromCache = true, offlineBlocked = false)
             }
         }
@@ -98,27 +100,34 @@ class ArtistProfileResolver internal constructor(
         }
 
         val preferredLang = prefs.languageTag.ifBlank { Locale.getDefault().language }
+        val normalizedTargetArtist = FuzzyTrackMatcher.normalizeArtistName(artist.name)
         var anySourceSucceeded = false
+        var anySourceFailed = false
 
         var musicBrainzId: String? = null
         var countryOrArea: String? = null
         var activeYears: String? = null
         var wikiBio: String? = null
         var wikiUrl: String? = null
-        var heroImageUrl: String? = null
+        var wikiHeroImageUrl: String? = null
         var listenBrainzTracks: List<CommunityTopTrack> = emptyList()
         var subsonicTracks: List<CommunityTopTrack> = emptyList()
+        var subsonicBio: String? = null
+        var subsonicBioUrl: String? = null
+        var subsonicMbid: String? = null
+        var subsonicImageUrl: String? = null
         var lastFmBio: String? = null
         var lastFmBioUrl: String? = null
         var lastFmTracks: List<CommunityTopTrack> = emptyList()
         val similarArtists = mutableListOf<SimilarArtistInfo>()
 
-        // 1. Subsonic server top songs (if linked or active server exists)
+        // 1. Subsonic server top songs + artistInfo2 (if linked or active server exists)
         val serverId = artistTracks.firstNotNullOfOrNull { it.subsonicServerId }
             ?: runCatching { serverDao.getActiveServers().firstOrNull()?.id }.getOrNull()
         if (serverId != null) {
             val server = runCatching { serverDao.getById(serverId)?.toDomain() }.getOrNull()
             if (server != null) {
+                var subsonicArtistId: String? = null
                 val topSongsResult = try {
                     subsonicApiClient.getTopSongs(server, artist.name, TOP_TRACKS_LIMIT)
                 } catch (cancelled: CancellationException) {
@@ -128,11 +137,64 @@ class ArtistProfileResolver internal constructor(
                 }
                 if (topSongsResult.isSuccess) {
                     anySourceSucceeded = true
-                    subsonicTracks = topSongsResult.getOrNull().orEmpty().map { song ->
+                    val songs = topSongsResult.getOrNull().orEmpty()
+                    subsonicArtistId = songs.firstNotNullOfOrNull { song ->
+                        song.artistId?.takeIf { it.isNotBlank() }
+                    }
+                    subsonicTracks = songs.map { song ->
                         CommunityTopTrack(
                             title = song.title,
                             albumName = song.album,
                         )
+                    }
+                } else {
+                    anySourceFailed = true
+                }
+
+                if (subsonicArtistId == null && normalizedTargetArtist.isNotEmpty()) {
+                    val searchRes = try {
+                        subsonicApiClient.searchArtists(server, artist.name, count = 5)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    }
+                    if (searchRes.isSuccess) {
+                        subsonicArtistId = searchRes.getOrNull().orEmpty()
+                            .firstOrNull { candidate ->
+                                FuzzyTrackMatcher.normalizeArtistName(candidate.name) == normalizedTargetArtist
+                            }?.id
+                    } else {
+                        anySourceFailed = true
+                    }
+                }
+
+                if (!subsonicArtistId.isNullOrBlank()) {
+                    val infoResult = try {
+                        subsonicApiClient.getArtistInfo2(server, subsonicArtistId, MAX_SIMILAR_ARTISTS)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    }
+                    if (infoResult.isSuccess) {
+                        anySourceSucceeded = true
+                        infoResult.getOrNull()?.let { info ->
+                            subsonicBio = info.biography?.takeIf { it.isNotBlank() }
+                            subsonicBioUrl = info.lastFmUrl?.takeIf { it.isNotBlank() }
+                            subsonicMbid = info.musicBrainzId?.takeIf { it.isNotBlank() }
+                            subsonicImageUrl = info.imageUrl?.takeIf { it.isNotBlank() }
+                            similarArtists += info.similarArtists
+                                .filter { it.name.isNotBlank() }
+                                .map { sim ->
+                                    SimilarArtistInfo(
+                                        name = sim.name.trim(),
+                                        imageUrl = sim.artistImageUrl,
+                                    )
+                                }
+                        }
+                    } else {
+                        anySourceFailed = true
                     }
                 }
             }
@@ -150,6 +212,7 @@ class ArtistProfileResolver internal constructor(
             anySourceSucceeded = true
             mbResult.getOrNull()
         } else {
+            anySourceFailed = true
             null
         }
 
@@ -157,6 +220,9 @@ class ArtistProfileResolver internal constructor(
             musicBrainzId = mbMatch.mbid
             countryOrArea = mbMatch.countryOrArea
             activeYears = mbMatch.activeYears
+        }
+        if (musicBrainzId.isNullOrBlank() && !subsonicMbid.isNullOrBlank()) {
+            musicBrainzId = subsonicMbid
         }
 
         val wikiResult = try {
@@ -176,8 +242,10 @@ class ArtistProfileResolver internal constructor(
             wikiResult.getOrNull()?.let { bio ->
                 wikiBio = bio.extract
                 wikiUrl = bio.pageUrl
-                heroImageUrl = bio.imageUrl
+                wikiHeroImageUrl = bio.imageUrl
             }
+        } else {
+            anySourceFailed = true
         }
 
         if (!musicBrainzId.isNullOrBlank()) {
@@ -191,12 +259,14 @@ class ArtistProfileResolver internal constructor(
             if (lbResult.isSuccess) {
                 anySourceSucceeded = true
                 listenBrainzTracks = lbResult.getOrNull().orEmpty()
+            } else {
+                anySourceFailed = true
             }
         }
 
         // 3. Optional Last.fm API key fallback (only when key is configured AND anything is missing)
         val lastFmKey = credentialVault.getLastFmApiKey()
-        val missingBio = wikiBio.isNullOrBlank()
+        val missingBio = wikiBio.isNullOrBlank() && subsonicBio.isNullOrBlank()
         val missingTracks = listenBrainzTracks.isEmpty() && subsonicTracks.isEmpty()
         val missingSimilar = similarArtists.isEmpty()
         if (!lastFmKey.isNullOrBlank() && (missingBio || missingTracks || missingSimilar)) {
@@ -217,6 +287,8 @@ class ArtistProfileResolver internal constructor(
                         }
                         similarArtists += info.similarArtists
                     }
+                } else {
+                    anySourceFailed = true
                 }
             }
             if (missingTracks) {
@@ -230,6 +302,8 @@ class ArtistProfileResolver internal constructor(
                 if (tracksRes.isSuccess) {
                     anySourceSucceeded = true
                     lastFmTracks = tracksRes.getOrNull().orEmpty()
+                } else {
+                    anySourceFailed = true
                 }
             }
         }
@@ -242,6 +316,11 @@ class ArtistProfileResolver internal constructor(
                 resolvedBio = wikiBio
                 resolvedBioSource = ArtistBioSource.WIKIPEDIA
                 resolvedBioUrl = wikiUrl
+            }
+            !subsonicBio.isNullOrBlank() -> {
+                resolvedBio = subsonicBio
+                resolvedBioSource = ArtistBioSource.SUBSONIC
+                resolvedBioUrl = subsonicBioUrl
             }
             !lastFmBio.isNullOrBlank() -> {
                 resolvedBio = lastFmBio
@@ -257,13 +336,13 @@ class ArtistProfileResolver internal constructor(
 
         val resolvedCommunityTracks = when {
             listenBrainzTracks.isNotEmpty() -> listenBrainzTracks
-            lastFmTracks.isNotEmpty() -> lastFmTracks
-            else -> subsonicTracks
+            subsonicTracks.isNotEmpty() -> subsonicTracks
+            else -> lastFmTracks
         }
 
         val dedupedSimilar = similarArtists
             .distinctBy { FuzzyTrackMatcher.normalizeArtistName(it.name) }
-            .filter { FuzzyTrackMatcher.normalizeArtistName(it.name) != FuzzyTrackMatcher.normalizeArtistName(artist.name) }
+            .filter { FuzzyTrackMatcher.normalizeArtistName(it.name) != normalizedTargetArtist }
             .take(MAX_SIMILAR_ARTISTS)
 
         val resolved = ArtistProfileData(
@@ -272,7 +351,7 @@ class ArtistProfileResolver internal constructor(
             biography = resolvedBio,
             bioSource = resolvedBioSource,
             bioUrl = resolvedBioUrl,
-            heroImageUrl = heroImageUrl,
+            heroImageUrl = wikiHeroImageUrl ?: subsonicImageUrl,
             countryOrArea = countryOrArea,
             activeYears = activeYears,
             communityTracks = resolvedCommunityTracks,
@@ -286,11 +365,14 @@ class ArtistProfileResolver internal constructor(
             dedupedSimilar.isNotEmpty() ||
             musicBrainzId != null
 
-        if (anySourceSucceeded || hasAnyContent) {
+        // Persist populated results or clean negative results (when no upstream failed).
+        // Never overwrite a valid cached profile with an empty result caused by partial network failure.
+        val shouldPersist = hasAnyContent || (anySourceSucceeded && !anySourceFailed)
+        if (shouldPersist) {
             artistProfileCacheDao.upsert(
                 ArtistProfileCacheEntity(
                     artistId = artist.id,
-                    normalizedArtistName = FuzzyTrackMatcher.normalizeArtistName(artist.name),
+                    normalizedArtistName = normalizedTargetArtist,
                     musicBrainzId = resolved.musicBrainzId,
                     biography = resolved.biography,
                     bioSource = resolved.bioSource.name,
@@ -306,8 +388,14 @@ class ArtistProfileResolver internal constructor(
             return@withContext resolved
         }
 
-        // All online requests failed: serve stale cache if available rather than blanking UI.
+        // Network failures with no fresh content: serve stale cache if available rather than blanking UI.
         cachedEntity?.toProfileData(fromCache = true, offlineBlocked = false) ?: resolved
+    }
+
+    private fun ArtistProfileCacheEntity.hasContent(): Boolean {
+        val hasTracks = communityTracksJson.trim().let { it.isNotEmpty() && it != "[]" }
+        val hasSimilar = similarArtistsJson.trim().let { it.isNotEmpty() && it != "[]" }
+        return !biography.isNullOrBlank() || !musicBrainzId.isNullOrBlank() || hasTracks || hasSimilar
     }
 
     private fun ArtistProfileCacheEntity.toProfileData(
@@ -341,6 +429,7 @@ class ArtistProfileResolver internal constructor(
 
     companion object {
         const val CACHE_TTL_MS: Long = 7L * 24L * 60L * 60L * 1000L
+        const val NEGATIVE_CACHE_TTL_MS: Long = 24L * 60L * 60L * 1000L
         private const val TOP_TRACKS_LIMIT = 25
         private const val MAX_SIMILAR_ARTISTS = 15
     }

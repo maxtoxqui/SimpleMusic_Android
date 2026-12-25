@@ -200,4 +200,171 @@ class ArtistProfileResolverTest {
         assertEquals(listOf("Shine On"), result.communityTracks.map { it.title })
         assertEquals(listOf("Camel"), result.similarArtists.map { it.name })
     }
+
+    @Test
+    fun resolveProfile_usesSubsonicArtistInfo2ForBioSimilarAndMbidFallback() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val subsonic = mockk<SubsonicApiClient>()
+        val mb = mockk<MusicBrainzApiClient>()
+        val wiki = mockk<WikipediaApiClient>()
+        val lb = mockk<ListenBrainzApiClient>()
+        val lastFm = mockk<LastFmApiClient>(relaxed = true)
+        val vault = mockk<CredentialVault>()
+        val prefs = mockk<PreferencesRepository>()
+
+        val serverEntity = com.simpleopen.music.data.local.db.entity.ServerEntity(
+            id = 7L,
+            name = "Home Navidrome",
+            localUrl = "http://192.168.1.5:4533",
+            remoteUrl = null,
+            username = "max",
+            isActive = true,
+            useLegacyAuth = false,
+            lastSyncedEpochMs = 0L,
+        )
+        val server = serverEntity.toDomain()
+
+        coEvery { cacheDao.getByArtistId(1L) } returns null
+        coEvery { serverDao.getActiveServers() } returns listOf(serverEntity)
+        coEvery { serverDao.getById(7L) } returns serverEntity
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
+        every { vault.getLastFmApiKey() } returns null
+        coEvery { subsonic.getTopSongs(server, "Pink Floyd", 25) } returns Result.success(
+            listOf(
+                com.simpleopen.music.data.remote.subsonic.SubsonicSong(
+                    id = "s1",
+                    title = "Money",
+                    album = "Dark Side",
+                    artistId = "sub-artist-9",
+                ),
+            ),
+        )
+        coEvery { subsonic.getArtistInfo2(server, "sub-artist-9", 15) } returns Result.success(
+            com.simpleopen.music.data.remote.subsonic.SubsonicArtistInfo(
+                biography = "Subsonic server biography.",
+                musicBrainzId = "sub-mbid-9",
+                lastFmUrl = "https://last.fm/pf",
+                imageUrl = "https://navidrome/pf.jpg",
+                similarArtists = listOf(
+                    com.simpleopen.music.data.remote.subsonic.SubsonicArtistSummary(
+                        id = "sim-1",
+                        name = "Genesis",
+                        artistImageUrl = "https://navidrome/genesis.jpg",
+                    ),
+                ),
+            ),
+        )
+        coEvery { mb.findArtist("Pink Floyd") } returns Result.success(null)
+        coEvery { wiki.fetchArtistBio("Pink Floyd", null, null, "en") } returns Result.success(null)
+        coEvery { lb.getTopRecordingsForArtist("sub-mbid-9", 25) } returns Result.success(emptyList())
+
+        val result = buildResolver(cacheDao, serverDao, subsonic, mb, wiki, lb, lastFm, vault, prefs)
+            .resolveProfile(sampleArtist, emptyList())
+
+        assertEquals(ArtistBioSource.SUBSONIC, result.bioSource)
+        assertEquals("Subsonic server biography.", result.biography)
+        assertEquals("https://navidrome/pf.jpg", result.heroImageUrl)
+        assertEquals("sub-mbid-9", result.musicBrainzId)
+        assertEquals(listOf("Money"), result.communityTracks.map { it.title })
+        assertEquals(listOf("Genesis"), result.similarArtists.map { it.name })
+    }
+
+    @Test
+    fun resolveProfile_partialFailureDoesNotOverwriteValidStaleCache() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val mb = mockk<MusicBrainzApiClient>()
+        val wiki = mockk<WikipediaApiClient>()
+        val vault = mockk<CredentialVault>()
+        val prefs = mockk<PreferencesRepository>()
+
+        val staleValid = ArtistProfileCacheEntity(
+            artistId = 1L,
+            normalizedArtistName = "pink floyd",
+            musicBrainzId = "mbid-1",
+            biography = "Previous good bio",
+            bioSource = ArtistBioSource.WIKIPEDIA.name,
+            bioUrl = "https://en.wikipedia.org/wiki/Pink_Floyd",
+            heroImageUrl = null,
+            countryOrArea = "UK",
+            activeYears = "1965–2014",
+            communityTracksJson = """[{"title":"Time"}]""",
+            similarArtistsJson = "[]",
+            fetchedAtEpochMs = 1_000L,
+        )
+        coEvery { cacheDao.getByArtistId(1L) } returns staleValid
+        coEvery { serverDao.getActiveServers() } returns emptyList()
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
+        every { vault.getLastFmApiKey() } returns null
+        // MusicBrainz succeeds with null, while Wikipedia fails transiently (HTTP 503).
+        coEvery { mb.findArtist("Pink Floyd") } returns Result.success(null)
+        coEvery { wiki.fetchArtistBio("Pink Floyd", null, null, "en") } returns Result.failure(
+            java.io.IOException("HTTP 503"),
+        )
+
+        val result = buildResolver(
+            cacheDao = cacheDao,
+            serverDao = serverDao,
+            mb = mb,
+            wiki = wiki,
+            vault = vault,
+            prefs = prefs,
+            clockMs = { 1_000L + ArtistProfileResolver.CACHE_TTL_MS + 1_000L },
+        ).resolveProfile(sampleArtist, emptyList())
+
+        assertTrue(result.fromCache)
+        assertEquals("Previous good bio", result.biography)
+        coVerify(exactly = 0) { cacheDao.upsert(any()) }
+    }
+
+    @Test
+    fun resolveProfile_negativeCacheExpiresAfter24Hours() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val mb = mockk<MusicBrainzApiClient>()
+        val wiki = mockk<WikipediaApiClient>()
+        val lb = mockk<ListenBrainzApiClient>(relaxed = true)
+        val vault = mockk<CredentialVault>()
+        val prefs = mockk<PreferencesRepository>()
+
+        val emptyCache = ArtistProfileCacheEntity(
+            artistId = 1L,
+            normalizedArtistName = "pink floyd",
+            musicBrainzId = null,
+            biography = null,
+            bioSource = ArtistBioSource.NONE.name,
+            bioUrl = null,
+            heroImageUrl = null,
+            countryOrArea = null,
+            activeYears = null,
+            communityTracksJson = "[]",
+            similarArtistsJson = "[]",
+            fetchedAtEpochMs = 1_000L,
+        )
+        coEvery { cacheDao.getByArtistId(1L) } returns emptyCache
+        coEvery { serverDao.getActiveServers() } returns emptyList()
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
+        every { vault.getLastFmApiKey() } returns null
+        coEvery { mb.findArtist("Pink Floyd") } returns Result.success(null)
+        coEvery { wiki.fetchArtistBio("Pink Floyd", null, null, "en") } returns Result.success(
+            WikipediaBioResult("Fresh bio", "https://en.wikipedia.org/wiki/Pink_Floyd", null),
+        )
+
+        // 25 hours later (> 24h negative TTL, < 7d positive TTL): must re-fetch!
+        val result = buildResolver(
+            cacheDao = cacheDao,
+            serverDao = serverDao,
+            mb = mb,
+            wiki = wiki,
+            lb = lb,
+            vault = vault,
+            prefs = prefs,
+            clockMs = { 1_000L + ArtistProfileResolver.NEGATIVE_CACHE_TTL_MS + 3_600_000L },
+        ).resolveProfile(sampleArtist, emptyList())
+
+        assertFalse(result.fromCache)
+        assertEquals("Fresh bio", result.biography)
+        coVerify(exactly = 1) { wiki.fetchArtistBio("Pink Floyd", null, null, "en") }
+    }
 }
