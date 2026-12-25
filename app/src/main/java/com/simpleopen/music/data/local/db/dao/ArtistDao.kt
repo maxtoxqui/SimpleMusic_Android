@@ -45,6 +45,12 @@ interface ArtistDao {
     @Query("SELECT * FROM artists WHERE id = :artistId")
     fun observeById(artistId: Long): Flow<ArtistEntity?>
 
+    @Query("SELECT * FROM artists WHERE id = :artistId LIMIT 1")
+    suspend fun getById(artistId: Long): ArtistEntity?
+
+    @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE ASC, id ASC")
+    suspend fun getAll(): List<ArtistEntity>
+
     @Query(
         """
         SELECT * FROM artists

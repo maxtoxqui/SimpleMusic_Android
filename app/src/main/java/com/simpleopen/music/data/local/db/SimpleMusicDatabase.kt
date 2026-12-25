@@ -7,16 +7,20 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.ArtistProfileCacheDao
 import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
+import com.simpleopen.music.data.local.db.dao.PlayEventDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.QueueDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
+import com.simpleopen.music.data.local.db.entity.ArtistProfileCacheEntity
 import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
+import com.simpleopen.music.data.local.db.entity.PlayEventEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistTrackEntity
 import com.simpleopen.music.data.local.db.entity.QueueItemEntity
@@ -34,8 +38,10 @@ import com.simpleopen.music.data.local.db.entity.TrackEntity
         PlaylistTrackEntity::class,
         PendingStarEntity::class,
         LyricsCacheEntity::class,
+        ArtistProfileCacheEntity::class,
+        PlayEventEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -48,6 +54,8 @@ abstract class SimpleMusicDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun pendingStarDao(): PendingStarDao
     abstract fun lyricsCacheDao(): LyricsCacheDao
+    abstract fun artistProfileCacheDao(): ArtistProfileCacheDao
+    abstract fun playEventDao(): PlayEventDao
 
     companion object {
         const val DATABASE_NAME = "simple_music.db"
@@ -156,6 +164,58 @@ abstract class SimpleMusicDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_lyrics_cache_fetchedAtEpochMs` ON `lyrics_cache` (`fetchedAtEpochMs`)",
+                )
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `artist_profile_cache` (
+                        `artistId` INTEGER NOT NULL,
+                        `normalizedArtistName` TEXT NOT NULL,
+                        `musicBrainzId` TEXT,
+                        `biography` TEXT,
+                        `bioSource` TEXT,
+                        `bioUrl` TEXT,
+                        `heroImageUrl` TEXT,
+                        `countryOrArea` TEXT,
+                        `activeYears` TEXT,
+                        `communityTracksJson` TEXT NOT NULL,
+                        `similarArtistsJson` TEXT NOT NULL,
+                        `fetchedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`artistId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_artist_profile_cache_normalizedArtistName` ON `artist_profile_cache` (`normalizedArtistName`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_artist_profile_cache_fetchedAtEpochMs` ON `artist_profile_cache` (`fetchedAtEpochMs`)",
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `play_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `trackId` INTEGER NOT NULL,
+                        `artistId` INTEGER NOT NULL,
+                        `albumId` INTEGER NOT NULL,
+                        `playedAtEpochMs` INTEGER NOT NULL,
+                        `durationPlayedMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_events_trackId` ON `play_events` (`trackId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_events_artistId` ON `play_events` (`artistId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_events_playedAtEpochMs` ON `play_events` (`playedAtEpochMs`)",
                 )
             }
         }

@@ -101,6 +101,32 @@ class CredentialVault private constructor(
 
     fun hasPassword(serverId: Long): Boolean = store.get(serverKey(serverId)) != null
 
+    /**
+     * Encrypts and stores the optional user-supplied Last.fm API key.
+     */
+    fun saveLastFmApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            store.remove(KEY_LASTFM_API_KEY)
+        } else {
+            store.put(KEY_LASTFM_API_KEY, encrypt(trimmed))
+        }
+    }
+
+    /**
+     * Retrieves and decrypts the optional Last.fm API key, or null if absent/undecryptable.
+     */
+    fun getLastFmApiKey(): String? {
+        val encrypted = store.get(KEY_LASTFM_API_KEY) ?: return null
+        return decryptOrNull(encrypted)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun deleteLastFmApiKey() {
+        store.remove(KEY_LASTFM_API_KEY)
+    }
+
+    fun hasLastFmApiKey(): Boolean = store.get(KEY_LASTFM_API_KEY) != null
+
     private fun serverKey(serverId: Long): String = "server_pw_$serverId"
 
     fun interface SecretKeyProvider {
@@ -173,6 +199,7 @@ class CredentialVault private constructor(
         private const val PAYLOAD_VERSION = "v1"
         private const val GCM_TAG_LENGTH_BITS = 128
         private const val KEY_SIZE_BITS = 256
+        private const val KEY_LASTFM_API_KEY = "lastfm_api_key"
 
         /** Creates a vault backed by an explicit [SecretKeyProvider] and in-memory store (for JVM tests). */
         fun createForTesting(

@@ -3,6 +3,7 @@ package com.simpleopen.music.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.remote.subsonic.CredentialVault
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.ServerRepository
 import com.simpleopen.music.domain.model.AppPreferences
@@ -13,16 +14,21 @@ import com.simpleopen.music.simpleopen.i18n.AppLanguage
 import com.simpleopen.music.simpleopen.i18n.LocaleManager
 import com.simpleopen.music.simpleopen.theme.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val libraryRepository: LibraryRepository,
+    private val credentialVault: CredentialVault,
     serverRepository: ServerRepository,
 ) : ViewModel() {
 
@@ -41,6 +47,27 @@ class SettingsViewModel @Inject constructor(
         )
 
     val scanState: StateFlow<ScanState> = libraryRepository.scanProgress
+
+    private val _hasLastFmApiKey = MutableStateFlow(credentialVault.hasLastFmApiKey())
+    val hasLastFmApiKey: StateFlow<Boolean> = _hasLastFmApiKey.asStateFlow()
+
+    fun saveLastFmApiKey(apiKey: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                credentialVault.saveLastFmApiKey(apiKey)
+            }
+            _hasLastFmApiKey.value = credentialVault.hasLastFmApiKey()
+        }
+    }
+
+    fun clearLastFmApiKey() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                credentialVault.deleteLastFmApiKey()
+            }
+            _hasLastFmApiKey.value = false
+        }
+    }
 
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch {

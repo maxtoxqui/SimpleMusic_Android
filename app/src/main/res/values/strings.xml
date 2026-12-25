@@ -396,4 +396,44 @@
     <string name="lyrics_search_online">Search online</string>
     <string name="lyrics_sync_jump">Jump to current</string>
     <string name="lyrics_error">Could not load lyrics: %1$s</string>
+
+    <!-- M4: Hybrid Artist Profile -->
+    <string name="artist_bio_header">Biography</string>
+    <string name="artist_bio_read_more">Read more</string>
+    <string name="artist_bio_show_less">Show less</string>
+    <string name="artist_bio_source_wikipedia">Wikipedia</string>
+    <string name="artist_bio_source_subsonic">Subsonic</string>
+    <string name="artist_bio_source_lastfm">Last.fm</string>
+    <string name="artist_bio_cached">Cached</string>
+    <string name="artist_bio_loading">Loading artist profile…</string>
+    <string name="artist_bio_offline_note">Offline Only mode is enabled. Showing cached artist info when available.</string>
+    <string name="artist_refresh_profile_cd">Refresh artist profile</string>
+    <string name="artist_personal_popular_header">Your Top Songs</string>
+    <string name="artist_window_all_time">All time</string>
+    <string name="artist_window_monthly">Monthly</string>
+    <string name="artist_window_weekly">Weekly</string>
+    <string name="artist_personal_top_empty">No plays recorded in this period yet</string>
+    <string name="artist_plays_count">%1$d plays</string>
+    <string name="artist_community_popular_header">Popular Songs</string>
+    <string name="artist_show_missing_hits">Show missing hits</string>
+    <string name="artist_missing_hit_badge">Not in library</string>
+    <string name="artist_listens_count">%1$s listens</string>
+    <string name="artist_community_empty">No community popularity data found yet</string>
+    <string name="artist_community_all_missing">%1$d popular songs not in your library</string>
+    <string name="artist_discography_header">Discography</string>
+    <string name="artist_similar_artists_header">Similar Artists</string>
+    <string name="artist_in_library_badge">In library</string>
+    <string name="artist_all_songs_header">All Songs</string>
+
+    <!-- M4: Settings Artist Metadata -->
+    <string name="settings_section_metadata">Artist Metadata</string>
+    <string name="settings_metadata_keyless_note">Biographies and community charts load automatically using MusicBrainz, Wikipedia, and ListenBrainz with no API key required.</string>
+    <string name="settings_lastfm_api_key">Last.fm API key (optional)</string>
+    <string name="settings_lastfm_api_key_configured">Configured (encrypted)</string>
+    <string name="settings_lastfm_api_key_not_set">Not set — used only as a fallback</string>
+    <string name="settings_lastfm_dialog_title">Last.fm API Key</string>
+    <string name="settings_lastfm_dialog_hint">Stored encrypted using Android Keystore. Used only when Wikipedia or ListenBrainz have no data for an artist.</string>
+    <string name="settings_lastfm_dialog_placeholder">Enter API key</string>
+    <string name="settings_lastfm_saved">Last.fm API key saved</string>
+    <string name="settings_lastfm_cleared">Last.fm API key removed</string>
 </resources>

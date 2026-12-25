@@ -10,8 +10,10 @@ import com.simpleopen.music.BuildConfig
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.ArtistProfileCacheDao
 import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
 import com.simpleopen.music.data.local.db.dao.PendingStarDao
+import com.simpleopen.music.data.local.db.dao.PlayEventDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.QueueDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
@@ -61,6 +63,7 @@ object AppModule {
         .addMigrations(
             SimpleMusicDatabase.MIGRATION_1_2,
             SimpleMusicDatabase.MIGRATION_2_3,
+            SimpleMusicDatabase.MIGRATION_3_4,
         )
         .build()
 
@@ -87,6 +90,13 @@ object AppModule {
 
     @Provides
     fun provideLyricsCacheDao(database: SimpleMusicDatabase): LyricsCacheDao = database.lyricsCacheDao()
+
+    @Provides
+    fun provideArtistProfileCacheDao(database: SimpleMusicDatabase): ArtistProfileCacheDao =
+        database.artistProfileCacheDao()
+
+    @Provides
+    fun providePlayEventDao(database: SimpleMusicDatabase): PlayEventDao = database.playEventDao()
 
     @Provides
     @Singleton

@@ -186,6 +186,51 @@ class SubsonicApiClient @Inject constructor(
         body.similarSongs2?.song.orEmpty().map { it.toModel() }
     }
 
+    suspend fun getArtistInfo2(
+        server: SubsonicServer,
+        artistId: String,
+        count: Int = 10,
+    ): Result<SubsonicArtistInfo?> = executeRequest(
+        server = server,
+        endpoint = "getArtistInfo2",
+        extraParams = listOf("id" to artistId, "count" to count.toString()),
+    ).map { body ->
+        val dto = body.artistInfo2 ?: return@map null
+        val cleanBio = dto.biography
+            ?.replace(Regex("""<a\b[^>]*>.*?</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+            ?.replace(Regex("""<[^>]+>"""), " ")
+            ?.replace("&amp;", "&")
+            ?.replace("&quot;", "\"")
+            ?.replace("&#39;", "'")
+            ?.replace("&lt;", "<")
+            ?.replace("&gt;", ">")
+            ?.replace(Regex("""\s+"""), " ")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val image = dto.largeImageUrl?.takeIf { it.isNotBlank() }
+            ?: dto.mediumImageUrl?.takeIf { it.isNotBlank() }
+            ?: dto.smallImageUrl?.takeIf { it.isNotBlank() }
+        SubsonicArtistInfo(
+            biography = cleanBio,
+            musicBrainzId = dto.musicBrainzId?.takeIf { it.isNotBlank() },
+            lastFmUrl = dto.lastFmUrl?.takeIf { it.isNotBlank() },
+            imageUrl = image,
+            similarArtists = dto.similarArtist.map { it.toModel() },
+        )
+    }
+
+    suspend fun getTopSongs(
+        server: SubsonicServer,
+        artistName: String,
+        count: Int = 25,
+    ): Result<List<SubsonicSong>> = executeRequest(
+        server = server,
+        endpoint = "getTopSongs",
+        extraParams = listOf("artist" to artistName, "count" to count.toString()),
+    ).map { body ->
+        body.topSongs?.song.orEmpty().map { it.toModel() }
+    }
+
     suspend fun getLyricsBySongId(
         server: SubsonicServer,
         songId: String,

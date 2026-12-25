@@ -7,8 +7,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.entity.AlbumEntity
 import com.simpleopen.music.data.local.db.entity.ArtistEntity
+import com.simpleopen.music.data.local.db.entity.ArtistProfileCacheEntity
 import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
+import com.simpleopen.music.data.local.db.entity.PlayEventEntity
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
 import com.simpleopen.music.data.local.db.entity.QueueItemEntity
 import com.simpleopen.music.data.local.db.entity.ServerEntity
@@ -441,11 +443,12 @@ class SimpleMusicDatabaseTest {
             v1Db.version = 1
         }
 
-        // Open with Room v3 + MIGRATION_1_2 + MIGRATION_2_3 — Room validates every table, column, index, and FK!
+        // Open with Room v4 + MIGRATION_1_2 + MIGRATION_2_3 + MIGRATION_3_4 — Room validates every table, column, index, and FK!
         val migratedDb = Room.databaseBuilder(context, SimpleMusicDatabase::class.java, dbName)
             .addMigrations(
                 SimpleMusicDatabase.MIGRATION_1_2,
                 SimpleMusicDatabase.MIGRATION_2_3,
+                SimpleMusicDatabase.MIGRATION_3_4,
             )
             .allowMainThreadQueries()
             .build()
@@ -477,10 +480,95 @@ class SimpleMusicDatabaseTest {
                 ),
             )
             assertEquals(1, migratedDb.lyricsCacheDao().count())
+
+            migratedDb.artistProfileCacheDao().upsert(
+                ArtistProfileCacheEntity(
+                    artistId = 1L,
+                    normalizedArtistName = "artist",
+                    musicBrainzId = "mbid-1",
+                    biography = "Bio",
+                    bioSource = "WIKIPEDIA",
+                    bioUrl = null,
+                    heroImageUrl = null,
+                    countryOrArea = "UK",
+                    activeYears = "1990–present",
+                    communityTracksJson = "[]",
+                    similarArtistsJson = "[]",
+                    fetchedAtEpochMs = 5_000L,
+                ),
+            )
+            assertEquals(1, migratedDb.artistProfileCacheDao().count())
+
+            migratedDb.playEventDao().insert(
+                PlayEventEntity(
+                    trackId = 42L,
+                    artistId = 1L,
+                    albumId = 1L,
+                    playedAtEpochMs = 10_000L,
+                    durationPlayedMs = 60_000L,
+                ),
+            )
+            assertEquals(1, migratedDb.playEventDao().count())
         } finally {
             migratedDb.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun artistProfileCacheDao_andPlayEventDao_windowAndOfflineQueries() = runTest {
+        val tLocal = sampleTrack(id = 301L, title = "Local Hit", normalizedTitle = "local hit", artistId = 9L, localUri = "content://media/301")
+        val tRemote = sampleTrack(id = 302L, title = "Remote Hit", normalizedTitle = "remote hit", artistId = 9L, subsonicSongId = "r-302")
+        database.trackDao().upsertAll(listOf(tLocal, tRemote))
+
+        val dayMs = 24L * 60L * 60L * 1000L
+        val now = 60L * dayMs
+        database.playEventDao().insertAll(
+            listOf(
+                // Remote hit played 3x within last 7 days
+                PlayEventEntity(trackId = 302L, artistId = 9L, albumId = 1L, playedAtEpochMs = now - dayMs, durationPlayedMs = 60_000L),
+                PlayEventEntity(trackId = 302L, artistId = 9L, albumId = 1L, playedAtEpochMs = now - 2 * dayMs, durationPlayedMs = 60_000L),
+                PlayEventEntity(trackId = 302L, artistId = 9L, albumId = 1L, playedAtEpochMs = now - 3 * dayMs, durationPlayedMs = 60_000L),
+                // Local hit played 1x 20 days ago and 1x 45 days ago
+                PlayEventEntity(trackId = 301L, artistId = 9L, albumId = 1L, playedAtEpochMs = now - 20 * dayMs, durationPlayedMs = 60_000L),
+                PlayEventEntity(trackId = 301L, artistId = 9L, albumId = 1L, playedAtEpochMs = now - 45 * dayMs, durationPlayedMs = 60_000L),
+            ),
+        )
+
+        val allTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, offlineOnly = false)
+        assertEquals(listOf(302L, 301L), allTime.map { it.track.id })
+        assertEquals(listOf(3, 2), allTime.map { it.playCount })
+
+        val monthly = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = now - 30 * dayMs, offlineOnly = false)
+        assertEquals(listOf(3, 1), monthly.map { it.playCount })
+
+        val weekly = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = now - 7 * dayMs, offlineOnly = false)
+        assertEquals(listOf(302L), weekly.map { it.track.id })
+
+        val offlineAllTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, offlineOnly = true)
+        assertEquals(listOf(301L), offlineAllTime.map { it.track.id })
+        assertEquals(2, offlineAllTime.first().playCount)
+
+        // ArtistProfileCache TTL eviction
+        database.artistProfileCacheDao().upsert(
+            ArtistProfileCacheEntity(
+                artistId = 9L,
+                normalizedArtistName = "artist nine",
+                musicBrainzId = null,
+                biography = "Old bio",
+                bioSource = "WIKIPEDIA",
+                bioUrl = null,
+                heroImageUrl = null,
+                countryOrArea = null,
+                activeYears = null,
+                communityTracksJson = "[]",
+                similarArtistsJson = "[]",
+                fetchedAtEpochMs = 1_000L,
+            ),
+        )
+        assertNotNull(database.artistProfileCacheDao().getByArtistId(9L))
+        database.artistProfileCacheDao().deleteOlderThan(5_000L)
+        assertNull(database.artistProfileCacheDao().getByArtistId(9L))
     }
 
     @Test

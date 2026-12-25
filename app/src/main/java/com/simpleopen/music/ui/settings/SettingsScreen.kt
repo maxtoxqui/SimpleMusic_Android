@@ -27,8 +27,10 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,16 +42,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -88,10 +94,14 @@ fun SettingsScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val serverCount by viewModel.serverCount.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val hasLastFmApiKey by viewModel.hasLastFmApiKey.collectAsStateWithLifecycle()
+    var showLastFmDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val permissionDeniedMessage = stringResource(R.string.permission_audio_denied)
+    val lastFmSavedMessage = stringResource(R.string.settings_lastfm_saved)
+    val lastFmClearedMessage = stringResource(R.string.settings_lastfm_cleared)
 
     val requestScanWithPermission = rememberAudioPermissionRequester(
         onPermissionGranted = { viewModel.rescanLibrary() },
@@ -491,7 +501,33 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 4: About
+            // Section 4: Artist Metadata (Keyless + optional Last.fm key)
+            item(key = "section_metadata") {
+                SettingsSectionCard(
+                    title = stringResource(R.string.settings_section_metadata),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_metadata_keyless_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SettingsNavigationRow(
+                        icon = Icons.Rounded.Key,
+                        title = stringResource(R.string.settings_lastfm_api_key),
+                        subtitle = stringResource(
+                            if (hasLastFmApiKey) {
+                                R.string.settings_lastfm_api_key_configured
+                            } else {
+                                R.string.settings_lastfm_api_key_not_set
+                            },
+                        ),
+                        onClick = { showLastFmDialog = true },
+                    )
+                }
+            }
+
+            // Section 5: About
             item(key = "section_about") {
                 SettingsSectionCard(
                     title = stringResource(R.string.settings_section_about),
@@ -532,6 +568,65 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(32.dp))
             }
         }
+    }
+
+    if (showLastFmDialog) {
+        var apiKeyInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showLastFmDialog = false },
+            title = { Text(stringResource(R.string.settings_lastfm_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_lastfm_dialog_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = apiKeyInput,
+                        onValueChange = { apiKeyInput = it },
+                        placeholder = {
+                            Text(stringResource(R.string.settings_lastfm_dialog_placeholder))
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveLastFmApiKey(apiKeyInput)
+                        showLastFmDialog = false
+                        scope.launch { snackbarHostState.showSnackbar(lastFmSavedMessage) }
+                    },
+                    enabled = apiKeyInput.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (hasLastFmApiKey) {
+                        TextButton(
+                            onClick = {
+                                viewModel.clearLastFmApiKey()
+                                showLastFmDialog = false
+                                scope.launch { snackbarHostState.showSnackbar(lastFmClearedMessage) }
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_clear),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    TextButton(onClick = { showLastFmDialog = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            },
+        )
     }
 }
 

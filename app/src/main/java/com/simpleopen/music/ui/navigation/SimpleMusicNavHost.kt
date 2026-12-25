@@ -48,7 +48,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.simpleopen.music.R
 import com.simpleopen.music.ui.album.AlbumDetailScreen
-import com.simpleopen.music.ui.artist.ArtistDetailScreen
+import com.simpleopen.music.ui.artist.ArtistProfileScreen
 import com.simpleopen.music.ui.components.MiniPlayer
 import com.simpleopen.music.ui.home.HomeScreen
 import com.simpleopen.music.ui.library.LibraryScreen
@@ -232,9 +232,14 @@ fun SimpleMusicAppRoot(
                         navArgument(Routes.ARG_ARTIST_ID) { type = NavType.LongType },
                     ),
                 ) {
-                    ArtistDetailScreen(
+                    ArtistProfileScreen(
                         onBack = { navController.popBackStack() },
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
+                        onOpenArtist = { nextArtistId ->
+                            navController.navigate(Routes.artistDetail(nextArtistId)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onShowMessage = showMessage,
                     )
                 }
