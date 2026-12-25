@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
@@ -34,6 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -44,6 +49,7 @@ import com.simpleopen.music.R
 import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.components.ArtworkFallbackType
 import com.simpleopen.music.ui.components.ArtworkImage
+import com.simpleopen.music.ui.playlist.CreatePlaylistDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,8 +61,10 @@ fun QueueSheet(
     onMoveItem: (from: Int, to: Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onClearQueue: () -> Unit,
+    onSaveQueueAsPlaylist: (name: String, description: String?) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showSaveDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -89,6 +97,12 @@ fun QueueSheet(
                     )
                 }
                 if (queue.isNotEmpty()) {
+                    IconButton(onClick = { showSaveDialog = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = stringResource(R.string.playlist_save_queue),
+                        )
+                    }
                     TextButton(onClick = onClearQueue) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteSweep,
@@ -226,5 +240,17 @@ fun QueueSheet(
                 }
             }
         }
+    }
+
+    if (showSaveDialog) {
+        CreatePlaylistDialog(
+            titleRes = R.string.playlist_save_queue,
+            confirmLabelRes = R.string.action_save,
+            onDismiss = { showSaveDialog = false },
+            onConfirm = { name, description ->
+                showSaveDialog = false
+                onSaveQueueAsPlaylist(name, description)
+            },
+        )
     }
 }

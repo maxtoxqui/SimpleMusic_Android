@@ -9,23 +9,63 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ArtistDao {
-    @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE ASC, id ASC")
-    fun observeAllByNameAsc(): Flow<List<ArtistEntity>>
+    @Query(
+        """
+        SELECT * FROM artists
+        WHERE (:offlineOnly = 0 OR EXISTS (
+            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND tracks.localUri IS NOT NULL
+        ))
+        ORDER BY name COLLATE NOCASE ASC, id ASC
+        """,
+    )
+    fun observeAllByNameAsc(offlineOnly: Boolean = false): Flow<List<ArtistEntity>>
 
-    @Query("SELECT * FROM artists ORDER BY albumCount DESC, name COLLATE NOCASE ASC")
-    fun observeAllByAlbumCountDesc(): Flow<List<ArtistEntity>>
+    @Query(
+        """
+        SELECT * FROM artists
+        WHERE (:offlineOnly = 0 OR EXISTS (
+            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND tracks.localUri IS NOT NULL
+        ))
+        ORDER BY albumCount DESC, name COLLATE NOCASE ASC
+        """,
+    )
+    fun observeAllByAlbumCountDesc(offlineOnly: Boolean = false): Flow<List<ArtistEntity>>
 
-    @Query("SELECT * FROM artists ORDER BY trackCount DESC, name COLLATE NOCASE ASC")
-    fun observeAllByTrackCountDesc(): Flow<List<ArtistEntity>>
+    @Query(
+        """
+        SELECT * FROM artists
+        WHERE (:offlineOnly = 0 OR EXISTS (
+            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND tracks.localUri IS NOT NULL
+        ))
+        ORDER BY trackCount DESC, name COLLATE NOCASE ASC
+        """,
+    )
+    fun observeAllByTrackCountDesc(offlineOnly: Boolean = false): Flow<List<ArtistEntity>>
 
     @Query("SELECT * FROM artists WHERE id = :artistId")
     fun observeById(artistId: Long): Flow<ArtistEntity?>
 
-    @Query("SELECT * FROM artists WHERE name LIKE '%' || :query || '%' ORDER BY name COLLATE NOCASE ASC")
-    fun search(query: String): Flow<List<ArtistEntity>>
+    @Query(
+        """
+        SELECT * FROM artists
+        WHERE (:offlineOnly = 0 OR EXISTS (
+            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND tracks.localUri IS NOT NULL
+        ))
+          AND name LIKE '%' || :query || '%'
+        ORDER BY name COLLATE NOCASE ASC
+        """,
+    )
+    fun search(query: String, offlineOnly: Boolean = false): Flow<List<ArtistEntity>>
 
-    @Query("SELECT COUNT(*) FROM artists")
-    fun observeArtistCount(): Flow<Int>
+    @Query(
+        """
+        SELECT COUNT(*) FROM artists
+        WHERE (:offlineOnly = 0 OR EXISTS (
+            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND tracks.localUri IS NOT NULL
+        ))
+        """,
+    )
+    fun observeArtistCount(offlineOnly: Boolean = false): Flow<Int>
 
     @Upsert
     suspend fun upsertAll(artists: List<ArtistEntity>)

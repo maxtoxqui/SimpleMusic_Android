@@ -6,10 +6,14 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
+import com.simpleopen.music.BuildConfig
 import com.simpleopen.music.data.local.db.SimpleMusicDatabase
 import com.simpleopen.music.data.local.db.dao.AlbumDao
 import com.simpleopen.music.data.local.db.dao.ArtistDao
+import com.simpleopen.music.data.local.db.dao.PendingStarDao
+import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.QueueDao
+import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import dagger.Module
@@ -19,6 +23,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -34,6 +41,9 @@ annotation class DefaultDispatcher
 @InstallIn(SingletonComponent::class)
 object AppModule {
 
+    private val userAgent: String
+        get() = "SimpleMusic/${BuildConfig.VERSION_NAME}"
+
     @Provides
     @Singleton
     fun provideDatabase(
@@ -42,7 +52,9 @@ object AppModule {
         context,
         SimpleMusicDatabase::class.java,
         SimpleMusicDatabase.DATABASE_NAME,
-    ).build()
+    )
+        .addMigrations(SimpleMusicDatabase.MIGRATION_1_2)
+        .build()
 
     @Provides
     fun provideTrackDao(database: SimpleMusicDatabase): TrackDao = database.trackDao()
@@ -55,6 +67,37 @@ object AppModule {
 
     @Provides
     fun provideQueueDao(database: SimpleMusicDatabase): QueueDao = database.queueDao()
+
+    @Provides
+    fun provideServerDao(database: SimpleMusicDatabase): ServerDao = database.serverDao()
+
+    @Provides
+    fun providePlaylistDao(database: SimpleMusicDatabase): PlaylistDao = database.playlistDao()
+
+    @Provides
+    fun providePendingStarDao(database: SimpleMusicDatabase): PendingStarDao = database.pendingStarDao()
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val request = chain.request().newBuilder()
+                .header("User-Agent", userAgent)
+                .build()
+            chain.proceed(request)
+        }
+        .build()
+
+    @Provides
+    @Singleton
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
 
     @Provides
     @Singleton

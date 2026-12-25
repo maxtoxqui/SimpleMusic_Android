@@ -217,4 +217,158 @@
     <!-- Playback Notification Channel -->
     <string name="notification_channel_playback_name">Reproducción de música</string>
     <string name="notification_channel_playback_description">Controles para la reproducción de audio activa</string>
+
+    <!-- M2: Common Additional Actions -->
+    <string name="action_create">Crear</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_edit">Editar</string>
+    <string name="action_rename">Renombrar</string>
+    <string name="action_retry">Reintentar</string>
+
+    <!-- M2: Offline Only & Track Sources -->
+    <string name="offline_only_mode">Solo sin conexión</string>
+    <string name="offline_only_active_banner">Modo sin conexión — mostrando música local y descargada</string>
+    <string name="source_local">Local</string>
+    <string name="source_subsonic">Subsonic</string>
+    <string name="source_downloaded">Descargado</string>
+
+    <!-- M2: Playlists -->
+    <string name="library_tab_playlists">Listas</string>
+    <string name="library_empty_playlists">Aún no hay listas</string>
+    <string name="playlists_empty_subtitle">Crea una lista, guarda tu cola actual o importa un archivo M3U8.</string>
+    <string name="playlist_create">Nueva lista</string>
+    <string name="playlist_rename">Renombrar lista</string>
+    <string name="playlist_delete">Eliminar lista</string>
+    <string name="playlist_delete_confirm">¿Eliminar \"%1$s\"? Tus archivos de audio no se eliminarán.</string>
+    <string name="playlist_name_hint">Nombre de la lista</string>
+    <string name="playlist_description_hint">Descripción (opcional)</string>
+    <string name="playlist_save_queue">Guardar cola como lista</string>
+    <string name="playlist_add_to">Añadir a una lista</string>
+    <string name="playlist_added_toast">Añadido a %1$s</string>
+    <string name="playlist_created_toast">Lista \"%1$s\" creada</string>
+    <string name="playlist_empty_tracks">Esta lista está vacía</string>
+    <string name="playlist_remove_track">Quitar de la lista</string>
+    <string name="playlist_sync_subsonic">Sincronizar con Subsonic</string>
+    <string name="playlist_sync_subsonic_subtitle">Mantén esta lista sincronizada con tu servidor Subsonic</string>
+    <string name="playlist_synced_badge">Sincronizada</string>
+    <string name="playlist_local_only_warning">%1$d pista(s) solo locales no se pueden sincronizar con Subsonic y permanecerán en este dispositivo.</string>
+    <string name="playlist_sync_result_partial">Se sincronizaron %1$d pistas (%2$d solo locales omitidas)</string>
+    <string name="playlist_sync_result_success">Lista sincronizada con Subsonic</string>
+    <string name="playlist_sync_now">Sincronizar lista ahora</string>
+    <string name="playlist_import_m3u8">Importar M3U8</string>
+    <string name="playlist_export_m3u8">Exportar M3U8</string>
+    <string name="playlist_import_success">Se importó \"%1$s\" (%2$d pistas)</string>
+    <string name="playlist_import_error">Error al importar la lista: %1$s</string>
+    <string name="playlist_export_success">Lista exportada</string>
+    <string name="playlist_export_error">Error al exportar la lista: %1$s</string>
+
+    <!-- M2: Subsonic / Navidrome Servers -->
+    <string name="servers_title">Servidores Subsonic</string>
+    <string name="servers_empty_title">No hay servidores Subsonic conectados</string>
+    <string name="servers_empty_subtitle">Conecta un servidor Navidrome, Subsonic, Gonic o Airsonic para reproducir y descargar tu biblioteca.</string>
+    <string name="server_add">Añadir servidor</string>
+    <string name="server_edit">Editar servidor</string>
+    <string name="server_delete">Eliminar servidor</string>
+    <string name="server_delete_confirm">¿Eliminar \"%1$s\"? Las pistas descargadas se conservarán como archivos locales; las entradas solo remotas se eliminarán.</string>
+    <string name="server_name_label">Nombre del servidor</string>
+    <string name="server_name_hint">Navidrome de casa</string>
+    <string name="server_local_url_label">URL de red local LAN (opcional)</string>
+    <string name="server_local_url_hint">http://192.168.1.50:4533</string>
+    <string name="server_remote_url_label">URL remota</string>
+    <string name="server_remote_url_hint">https://musica.ejemplo.com</string>
+    <string name="server_url_required_error">Ingresa al menos una URL local o remota</string>
+    <string name="server_username_label">Usuario</string>
+    <string name="server_password_label">Contraseña</string>
+    <string name="server_password_keep_hint">Déjalo vacío para conservar la contraseña actual</string>
+    <string name="server_legacy_auth">Usar autenticación heredada</string>
+    <string name="server_legacy_auth_subtitle">Actívalo solo para servidores antiguos que no admiten autenticación con token y sal</string>
+    <string name="server_test_connection">Probar conexión</string>
+    <string name="server_testing_connection">Probando conexión…</string>
+    <string name="server_connection_ok">Conectado (%1$s)</string>
+    <string name="server_connection_failed">Error de conexión: %1$s</string>
+    <string name="server_sync_library">Sincronizar biblioteca</string>
+    <string name="server_syncing">Sincronizando…</string>
+    <string name="server_sync_complete">Se sincronizaron %1$d canciones</string>
+    <string name="server_sync_error">Error de sincronización: %1$s</string>
+    <string name="server_last_synced">Última sincronización: %1$s</string>
+    <string name="server_never_synced">Nunca sincronizado</string>
+    <string name="server_active">Activo</string>
+    <string name="server_inactive">Desactivado</string>
+
+    <!-- M2: Downloads & Progress -->
+    <string name="downloads_title">Descargas</string>
+    <string name="download_track">Descargar pista</string>
+    <string name="download_album">Descargar álbum</string>
+    <string name="download_playlist">Descargar lista</string>
+    <string name="download_delete">Eliminar descarga</string>
+    <string name="download_cancel">Cancelar descarga</string>
+    <string name="download_status_queued">En cola</string>
+    <string name="download_status_downloading">Descargando…</string>
+    <string name="download_status_downloaded">Descargada</string>
+    <string name="download_status_failed">Descarga fallida</string>
+    <string name="download_started">Descarga en cola</string>
+    <string name="download_deleted">Descarga eliminada</string>
+    <string name="downloads_active_header">En curso</string>
+    <string name="downloads_completed_header">Descargadas</string>
+    <string name="downloads_empty">Aún no hay pistas descargadas</string>
+    <string name="notification_channel_downloads_name">Descargas sin conexión</string>
+    <string name="notification_channel_downloads_description">Notificaciones de progreso para descargas de música</string>
+    <string name="notification_download_progress">Descargando %1$s</string>
+
+    <!-- M2: Storage & Cache Dashboard -->
+    <string name="storage_title">Almacenamiento y descargas</string>
+    <string name="storage_total_used">Total usado</string>
+    <string name="storage_downloads">Descargas sin conexión</string>
+    <string name="storage_downloads_detail">%1$d pistas · %2$s</string>
+    <string name="storage_stream_cache">Caché de streaming</string>
+    <string name="storage_artwork_cache">Caché de portadas</string>
+    <string name="storage_stream_cache_limit">Límite de caché de streaming</string>
+    <string name="storage_stream_cache_limit_subtitle">Espacio máximo para almacenar pistas en caché durante el streaming</string>
+    <string name="storage_cache_512mb">512 MB</string>
+    <string name="storage_cache_1gb">1 GB</string>
+    <string name="storage_cache_2gb">2 GB</string>
+    <string name="storage_clear_stream_cache">Limpiar caché de streaming</string>
+    <string name="storage_clear_artwork_cache">Limpiar caché de portadas</string>
+    <string name="storage_cache_cleared">Caché limpiada</string>
+    <string name="storage_download_folder">Carpeta de descargas</string>
+    <string name="storage_download_folder_default">Almacenamiento predeterminado de la app</string>
+    <string name="storage_download_folder_custom">Carpeta personalizada</string>
+    <string name="storage_download_folder_choose">Elegir carpeta</string>
+    <string name="storage_download_folder_reset">Restablecer predeterminada</string>
+
+    <!-- M2: Settings Streaming, Servers & Storage -->
+    <string name="settings_section_servers">Subsonic y streaming</string>
+    <string name="settings_section_storage">Almacenamiento y descargas</string>
+    <string name="settings_manage_servers">Servidores Subsonic</string>
+    <string name="settings_manage_servers_subtitle">Añade servidores Navidrome u OpenSubsonic y sincroniza tu biblioteca</string>
+    <string name="settings_manage_servers_count">%1$d servidor(es) configurado(s)</string>
+    <string name="settings_manage_storage">Almacenamiento y descargas</string>
+    <string name="settings_manage_storage_subtitle">Administra archivos sin conexión, límites de caché y carpeta de descargas</string>
+    <string name="settings_offline_only">Modo solo sin conexión</string>
+    <string name="settings_offline_only_subtitle">Oculta las pistas solo remotas de Subsonic y reproduce únicamente archivos locales o descargados</string>
+    <string name="settings_wifi_quality">Calidad de streaming en Wi-Fi</string>
+    <string name="settings_cellular_quality">Calidad de streaming en datos móviles</string>
+    <string name="quality_raw">Original / Sin pérdida (Raw)</string>
+    <string name="quality_opus_320">Opus 320 kbps</string>
+    <string name="quality_opus_192">Opus 192 kbps</string>
+    <string name="quality_opus_128">Opus 128 kbps</string>
+    <string name="quality_mp3_320">MP3 320 kbps</string>
+    <string name="quality_mp3_192">MP3 192 kbps</string>
+
+    <!-- M2: Additional UI Keys -->
+    <string name="favorites_title">Favoritos</string>
+    <string name="favorites_empty">Aún no hay canciones favoritas</string>
+    <string name="download_track_original">Descargar (Original)</string>
+    <string name="storage_delete_all_downloads">Eliminar todas las descargas</string>
+    <string name="storage_delete_all_downloads_confirm">¿Eliminar las %1$d canciones descargadas? Seguirán disponibles en tu servidor Subsonic.</string>
+    <string name="storage_downloads_cleared">Todas las descargas eliminadas</string>
+    <string name="storage_download_folder_default_path">Music/SimpleMusic/</string>
+    <string name="storage_streaming_section">Calidad de transmisión</string>
+    <string name="storage_breakdown_section">Uso de almacenamiento</string>
+    <string name="playlist_no_server_configured">Primero añade un servidor Subsonic en Ajustes</string>
+    <string name="playlist_select_server">Seleccionar servidor Subsonic</string>
+    <string name="playlist_sync_disabled">Sincronización con Subsonic desactivada</string>
+    <string name="server_saved_toast">Servidor guardado</string>
+    <string name="server_deleted_toast">Servidor eliminado</string>
 </resources>

@@ -28,8 +28,12 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,9 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleopen.music.R
+import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.components.AlbumCard
 import com.simpleopen.music.ui.components.ArtistRow
 import com.simpleopen.music.ui.components.TrackRow
+import com.simpleopen.music.ui.playlist.AddToPlaylistSheet
 
 @Composable
 fun SearchScreen(
@@ -51,10 +57,16 @@ fun SearchScreen(
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val currentTrackId by viewModel.currentTrackId.collectAsStateWithLifecycle()
+    val resources = LocalContext.current.resources
+
+    var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
 
     val playingNextMsg = stringResource(R.string.playing_next)
     val addedToQueueMsg = stringResource(R.string.added_to_queue)
+    val downloadStartedMsg = stringResource(R.string.download_started)
+    val downloadDeletedMsg = stringResource(R.string.download_deleted)
 
     Column(
         modifier = modifier
@@ -175,12 +187,38 @@ fun SearchScreen(
                                 onToggleFavorite = { viewModel.toggleFavorite(track.id) },
                                 onGoToAlbum = { onOpenAlbum(track.albumId) },
                                 onGoToArtist = { onOpenArtist(track.artistId) },
+                                onAddToPlaylist = { playlistTargetTrack = track },
+                                onDownloadTrack = {
+                                    viewModel.downloadTrack(track.id)
+                                    onShowMessage(downloadStartedMsg)
+                                },
+                                onRemoveDownload = {
+                                    viewModel.removeDownload(track.id)
+                                    onShowMessage(downloadDeletedMsg)
+                                },
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    playlistTargetTrack?.let { target ->
+        AddToPlaylistSheet(
+            playlists = playlists,
+            onDismiss = { playlistTargetTrack = null },
+            onSelectPlaylist = { playlist ->
+                playlistTargetTrack = null
+                viewModel.addTrackToPlaylist(playlist.id, target.id)
+                onShowMessage(resources.getString(R.string.playlist_added_toast, playlist.name))
+            },
+            onCreateNewPlaylist = { name, description ->
+                playlistTargetTrack = null
+                viewModel.createPlaylistWithTrack(name, description, target.id)
+                onShowMessage(resources.getString(R.string.playlist_created_toast, name))
+            },
+        )
     }
 }
 

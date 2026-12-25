@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
+import com.simpleopen.music.domain.model.StreamingQuality
 import com.simpleopen.music.simpleopen.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -50,6 +51,17 @@ class PreferencesRepository @Inject constructor(
                 ?.let { runCatching { AudioFocusPolicy.valueOf(it) }.getOrNull() }
                 ?: AudioFocusPolicy.PAUSE,
             autoResumeOnBluetooth = prefs[KEY_AUTO_RESUME_BLUETOOTH] ?: false,
+            offlineOnlyMode = prefs[KEY_OFFLINE_ONLY_MODE] ?: false,
+            wifiStreamQuality = prefs[KEY_WIFI_STREAM_QUALITY]
+                ?.let { runCatching { StreamingQuality.valueOf(it) }.getOrNull() }
+                ?: StreamingQuality.RAW,
+            cellularStreamQuality = prefs[KEY_CELLULAR_STREAM_QUALITY]
+                ?.let { runCatching { StreamingQuality.valueOf(it) }.getOrNull() }
+                ?: StreamingQuality.OPUS_192,
+            streamCacheLimitMb = prefs[KEY_STREAM_CACHE_LIMIT_MB]
+                ?: AppPreferences.DEFAULT_STREAM_CACHE_LIMIT_MB,
+            customDownloadFolderUri = prefs[KEY_CUSTOM_DOWNLOAD_FOLDER_URI]
+                ?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -119,6 +131,33 @@ class PreferencesRepository @Inject constructor(
         dataStore.edit { it[KEY_AUTO_RESUME_BLUETOOTH] = enabled }
     }
 
+    suspend fun setOfflineOnlyMode(enabled: Boolean) {
+        dataStore.edit { it[KEY_OFFLINE_ONLY_MODE] = enabled }
+    }
+
+    suspend fun setWifiStreamQuality(quality: StreamingQuality) {
+        dataStore.edit { it[KEY_WIFI_STREAM_QUALITY] = quality.name }
+    }
+
+    suspend fun setCellularStreamQuality(quality: StreamingQuality) {
+        dataStore.edit { it[KEY_CELLULAR_STREAM_QUALITY] = quality.name }
+    }
+
+    suspend fun setStreamCacheLimitMb(limitMb: Int) {
+        dataStore.edit { it[KEY_STREAM_CACHE_LIMIT_MB] = limitMb.coerceAtLeast(128) }
+    }
+
+    suspend fun setCustomDownloadFolderUri(uri: String?) {
+        val cleaned = uri?.trim()
+        dataStore.edit { prefs ->
+            if (cleaned.isNullOrEmpty()) {
+                prefs.remove(KEY_CUSTOM_DOWNLOAD_FOLDER_URI)
+            } else {
+                prefs[KEY_CUSTOM_DOWNLOAD_FOLDER_URI] = cleaned
+            }
+        }
+    }
+
     suspend fun getSavedQueueIndex(): Int =
         safeData.map { it[KEY_QUEUE_CURRENT_INDEX] ?: -1 }.first()
 
@@ -150,6 +189,11 @@ class PreferencesRepository @Inject constructor(
         private val KEY_REPLAY_GAIN_MODE = stringPreferencesKey("replay_gain_mode")
         private val KEY_AUDIO_FOCUS_POLICY = stringPreferencesKey("audio_focus_policy")
         private val KEY_AUTO_RESUME_BLUETOOTH = booleanPreferencesKey("auto_resume_bluetooth")
+        private val KEY_OFFLINE_ONLY_MODE = booleanPreferencesKey("offline_only_mode")
+        private val KEY_WIFI_STREAM_QUALITY = stringPreferencesKey("wifi_stream_quality")
+        private val KEY_CELLULAR_STREAM_QUALITY = stringPreferencesKey("cellular_stream_quality")
+        private val KEY_STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")
+        private val KEY_CUSTOM_DOWNLOAD_FOLDER_URI = stringPreferencesKey("custom_download_folder_uri")
         private val KEY_QUEUE_CURRENT_INDEX = intPreferencesKey("queue_current_index")
         private val KEY_QUEUE_POSITION_MS = longPreferencesKey("queue_position_ms")
     }

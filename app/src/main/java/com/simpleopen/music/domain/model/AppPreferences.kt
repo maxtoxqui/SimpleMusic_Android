@@ -11,8 +11,15 @@ data class AppPreferences(
     val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
     val audioFocusPolicy: AudioFocusPolicy = AudioFocusPolicy.PAUSE,
     val autoResumeOnBluetooth: Boolean = false,
+    val offlineOnlyMode: Boolean = false,
+    val wifiStreamQuality: StreamingQuality = StreamingQuality.RAW,
+    val cellularStreamQuality: StreamingQuality = StreamingQuality.OPUS_192,
+    val streamCacheLimitMb: Int = DEFAULT_STREAM_CACHE_LIMIT_MB,
+    val customDownloadFolderUri: String? = null,
 ) {
     companion object {
         const val DEFAULT_MIN_DURATION_SECONDS = 30
+        const val DEFAULT_STREAM_CACHE_LIMIT_MB = 1024
+        val STREAM_CACHE_LIMIT_OPTIONS_MB = listOf(512, 1024, 2048)
     }
 }

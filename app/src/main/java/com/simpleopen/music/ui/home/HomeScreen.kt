@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -50,8 +52,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +76,7 @@ import com.simpleopen.music.ui.components.AudioQualityBadge
 import com.simpleopen.music.ui.components.TrackRow
 import com.simpleopen.music.ui.components.openAppSettings
 import com.simpleopen.music.ui.components.rememberAudioPermissionRequester
+import com.simpleopen.music.ui.playlist.AddToPlaylistSheet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -87,13 +92,18 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = context.resources
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
 
     val permissionDeniedMsg = stringResource(R.string.permission_audio_denied)
     val openSettingsLabel = stringResource(R.string.permission_audio_settings)
     val playingNextMsg = stringResource(R.string.playing_next)
     val addedToQueueMsg = stringResource(R.string.added_to_queue)
+    val downloadStartedMsg = stringResource(R.string.download_started)
+    val downloadDeletedMsg = stringResource(R.string.download_deleted)
 
     val requestScanWithPermission = rememberAudioPermissionRequester(
         onPermissionGranted = { viewModel.triggerScan() },
@@ -145,6 +155,51 @@ fun HomeScreen(
                 .padding(innerPadding),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
+            // Offline Only Active Banner
+            if (uiState.offlineOnlyMode) {
+                item(key = "offline_only_banner") {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(R.string.offline_only_active_banner),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { viewModel.setOfflineOnlyMode(false) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_remove),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Live Scan Progress Banner
             if (uiState.scanState is ScanState.Scanning) {
                 val scanning = uiState.scanState as ScanState.Scanning
@@ -359,11 +414,37 @@ fun HomeScreen(
                             onToggleFavorite = { viewModel.toggleFavorite(track.id) },
                             onGoToAlbum = { onOpenAlbum(track.albumId) },
                             onGoToArtist = { onOpenArtist(track.artistId) },
+                            onAddToPlaylist = { playlistTargetTrack = track },
+                            onDownloadTrack = {
+                                viewModel.downloadTrack(track.id)
+                                onShowMessage(downloadStartedMsg)
+                            },
+                            onRemoveDownload = {
+                                viewModel.removeDownload(track.id)
+                                onShowMessage(downloadDeletedMsg)
+                            },
                         )
                     }
                 }
             }
         }
+    }
+
+    playlistTargetTrack?.let { target ->
+        AddToPlaylistSheet(
+            playlists = uiState.playlists,
+            onDismiss = { playlistTargetTrack = null },
+            onSelectPlaylist = { playlist ->
+                playlistTargetTrack = null
+                viewModel.addTrackToPlaylist(playlist.id, target.id)
+                onShowMessage(resources.getString(R.string.playlist_added_toast, playlist.name))
+            },
+            onCreateNewPlaylist = { name, description ->
+                playlistTargetTrack = null
+                viewModel.createPlaylistWithTrack(name, description, target.id)
+                onShowMessage(resources.getString(R.string.playlist_created_toast, name))
+            },
+        )
     }
 }
 

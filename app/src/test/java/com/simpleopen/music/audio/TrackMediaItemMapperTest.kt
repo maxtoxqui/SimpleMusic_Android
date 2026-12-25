@@ -59,12 +59,53 @@ class TrackMediaItemMapperTest {
         assertNull(TrackMediaItemMapper.extractReplayGainAlbumDb(item))
     }
 
+    @Test
+    fun `toMediaItem carries Subsonic extras and preserves local-first URI for downloaded tracks`() {
+        val track = sampleTrack(
+            id = 99L,
+            localUri = "content://media/external/audio/media/99",
+            replayGainTrackDb = -4.0f,
+            replayGainAlbumDb = null,
+            subsonicServerId = 5L,
+            subsonicSongId = "song-abc-123",
+        )
+
+        val item = TrackMediaItemMapper.toMediaItem(track)
+
+        assertEquals("content://media/external/audio/media/99", item.localConfiguration?.uri?.toString())
+        assertEquals("content://media/external/audio/media/99", item.requestMetadata.mediaUri?.toString())
+        assertEquals(5L, TrackMediaItemMapper.extractSubsonicServerId(item))
+        assertEquals("song-abc-123", TrackMediaItemMapper.extractSubsonicSongId(item))
+    }
+
+    @Test
+    fun `toMediaItem leaves URI null for remote-only Subsonic track so service resolves stream URL`() {
+        val track = sampleTrack(
+            id = 100L,
+            localUri = null,
+            localPath = null,
+            replayGainTrackDb = null,
+            replayGainAlbumDb = null,
+            subsonicServerId = 3L,
+            subsonicSongId = "remote-song-77",
+        )
+
+        val item = TrackMediaItemMapper.toMediaItem(track)
+
+        assertNull(item.localConfiguration)
+        assertNull(item.requestMetadata.mediaUri)
+        assertEquals(3L, TrackMediaItemMapper.extractSubsonicServerId(item))
+        assertEquals("remote-song-77", TrackMediaItemMapper.extractSubsonicSongId(item))
+    }
+
     private fun sampleTrack(
         id: Long,
         localUri: String?,
         localPath: String? = null,
         replayGainTrackDb: Float?,
         replayGainAlbumDb: Float?,
+        subsonicServerId: Long? = null,
+        subsonicSongId: String? = null,
     ) = Track(
         id = id,
         title = "Hi-Res Song",
@@ -87,5 +128,7 @@ class TrackMediaItemMapperTest {
         replayGainAlbumDb = replayGainAlbumDb,
         localUri = localUri,
         localPath = localPath,
+        subsonicServerId = subsonicServerId,
+        subsonicSongId = subsonicSongId,
     )
 }

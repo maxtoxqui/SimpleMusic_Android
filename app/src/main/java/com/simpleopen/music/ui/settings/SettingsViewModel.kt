@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.repository.LibraryRepository
+import com.simpleopen.music.data.repository.ServerRepository
 import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
@@ -22,6 +23,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val libraryRepository: LibraryRepository,
+    serverRepository: ServerRepository,
 ) : ViewModel() {
 
     val preferences: StateFlow<AppPreferences> = preferencesRepository.preferences
@@ -29,6 +31,13 @@ class SettingsViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = AppPreferences(),
+        )
+
+    val serverCount: StateFlow<Int> = serverRepository.observeServerCount()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0,
         )
 
     val scanState: StateFlow<ScanState> = libraryRepository.scanProgress

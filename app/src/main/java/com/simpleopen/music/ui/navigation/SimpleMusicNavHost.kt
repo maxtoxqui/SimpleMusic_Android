@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,8 +54,12 @@ import com.simpleopen.music.ui.home.HomeScreen
 import com.simpleopen.music.ui.library.LibraryScreen
 import com.simpleopen.music.ui.player.NowPlayingSheet
 import com.simpleopen.music.ui.player.PlayerViewModel
+import com.simpleopen.music.ui.playlist.FavoritesScreen
+import com.simpleopen.music.ui.playlist.PlaylistDetailScreen
 import com.simpleopen.music.ui.search.SearchScreen
+import com.simpleopen.music.ui.settings.ServersScreen
 import com.simpleopen.music.ui.settings.SettingsScreen
+import com.simpleopen.music.ui.settings.StorageScreen
 import kotlinx.coroutines.launch
 
 private data class TopLevelDestination(
@@ -93,6 +98,7 @@ fun SimpleMusicAppRoot(
     val hasActiveTrack by playerViewModel.hasActiveTrack.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val resources = LocalContext.current.resources
 
     var isNowPlayingOpen by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -107,7 +113,7 @@ fun SimpleMusicAppRoot(
         }
     }
 
-    val isSettingsRoute = currentRoute == Routes.SETTINGS
+    val isSettingsRoute = currentRoute in setOf(Routes.SETTINGS, Routes.SERVERS, Routes.STORAGE)
     val showBottomNavBar = currentRoute in setOf(Routes.HOME, Routes.LIBRARY, Routes.SEARCH)
     val showMiniPlayer = !isSettingsRoute && hasActiveTrack
 
@@ -193,6 +199,8 @@ fun SimpleMusicAppRoot(
                     LibraryScreen(
                         onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
                         onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onOpenPlaylist = { playlistId -> navController.navigate(Routes.playlistDetail(playlistId)) },
+                        onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
                         onShowMessage = showMessage,
                     )
                 }
@@ -231,9 +239,46 @@ fun SimpleMusicAppRoot(
                     )
                 }
 
+                composable(Routes.FAVORITES) {
+                    FavoritesScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAlbum = { albumId -> navController.navigate(Routes.albumDetail(albumId)) },
+                        onOpenArtist = { artistId -> navController.navigate(Routes.artistDetail(artistId)) },
+                        onShowMessage = showMessage,
+                    )
+                }
+
+                composable(
+                    route = Routes.PLAYLIST_DETAIL,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_PLAYLIST_ID) { type = NavType.LongType },
+                    ),
+                ) {
+                    PlaylistDetailScreen(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = showMessage,
+                    )
+                }
+
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
+                        onOpenServers = { navController.navigate(Routes.SERVERS) },
+                        onOpenStorage = { navController.navigate(Routes.STORAGE) },
+                    )
+                }
+
+                composable(Routes.SERVERS) {
+                    ServersScreen(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = showMessage,
+                    )
+                }
+
+                composable(Routes.STORAGE) {
+                    StorageScreen(
+                        onBack = { navController.popBackStack() },
+                        onShowMessage = showMessage,
                     )
                 }
             }
@@ -259,6 +304,11 @@ fun SimpleMusicAppRoot(
                 onMoveQueueItem = playerViewModel::moveQueueItem,
                 onRemoveQueueItem = playerViewModel::removeQueueItem,
                 onClearQueue = playerViewModel::clearQueue,
+                onSaveQueueAsPlaylist = { name, description ->
+                    playerViewModel.saveQueueAsPlaylist(name, description) {
+                        showMessage(resources.getString(R.string.playlist_created_toast, name))
+                    }
+                },
                 onSetSleepTimerMinutes = playerViewModel::setSleepTimerMinutes,
                 onSetSleepTimerEndOfTrack = playerViewModel::setSleepTimerEndOfTrack,
                 onCancelSleepTimer = playerViewModel::cancelSleepTimer,

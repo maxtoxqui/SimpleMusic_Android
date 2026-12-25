@@ -81,6 +81,7 @@ fun NowPlayingSheet(
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     onClearQueue: () -> Unit,
+    onSaveQueueAsPlaylist: (name: String, description: String?) -> Unit,
     onSetSleepTimerMinutes: (Int) -> Unit,
     onSetSleepTimerEndOfTrack: () -> Unit,
     onCancelSleepTimer: () -> Unit,
@@ -450,6 +451,7 @@ fun NowPlayingSheet(
             onMoveItem = onMoveQueueItem,
             onRemoveItem = onRemoveQueueItem,
             onClearQueue = onClearQueue,
+            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
         )
     }
 

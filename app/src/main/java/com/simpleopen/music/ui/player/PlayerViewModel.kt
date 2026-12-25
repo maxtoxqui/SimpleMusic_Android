@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.simpleopen.music.audio.PlaybackController
 import com.simpleopen.music.data.repository.LibraryRepository
+import com.simpleopen.music.data.repository.PlaylistRepository
 import com.simpleopen.music.domain.model.PlaybackState
 import com.simpleopen.music.domain.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +20,7 @@ import javax.inject.Inject
 class PlayerViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val libraryRepository: LibraryRepository,
+    private val playlistRepository: PlaylistRepository,
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
@@ -123,6 +125,23 @@ class PlayerViewModel @Inject constructor(
     fun toggleFavorite(trackId: Long) {
         viewModelScope.launch {
             libraryRepository.toggleFavorite(trackId)
+        }
+    }
+
+    fun saveQueueAsPlaylist(
+        name: String,
+        description: String?,
+        onSaved: () -> Unit = {},
+    ) {
+        val trackIds = playbackState.value.queue.map { it.id }
+        if (trackIds.isEmpty()) return
+        viewModelScope.launch {
+            playlistRepository.createPlaylist(
+                name = name,
+                description = description,
+                initialTrackIds = trackIds,
+            )
+            onSaved()
         }
     }
 }

@@ -11,6 +11,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
@@ -24,29 +27,38 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.simpleopen.music.data.local.db.dao.ServerDao
+import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
+import com.simpleopen.music.domain.model.SubsonicServer
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.io.File
 import javax.inject.Inject
 
 /**
  * Foreground [MediaLibraryService] hosting ExoPlayer with the FOSS FFmpeg audio extension,
- * float-PCM [ReplayGainAudioProcessor], configurable audio focus (Duck vs. Pause), noisy-output
- * handling, optional Bluetooth reconnect auto-resume, and a [MediaLibrarySession] ready for
- * lock-screen, notification, AVRCP, and future Android Auto browse tree integration.
+ * float-PCM [ReplayGainAudioProcessor], Media3 LRU stream cache (bypassed for local files),
+ * local-first + Wi-Fi/Cellular Subsonic stream resolution, configurable audio focus (Duck vs.
+ * Pause), noisy-output handling, optional Bluetooth reconnect auto-resume, and a
+ * [MediaLibrarySession] ready for lock-screen, notification, AVRCP, and Android Auto.
  */
 @AndroidEntryPoint
 @OptIn(UnstableApi::class)
@@ -54,6 +66,21 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
 
     @Inject
     lateinit var preferencesRepository: PreferencesRepository
+
+    @Inject
+    lateinit var streamCacheManager: StreamCacheManager
+
+    @Inject
+    lateinit var okHttpClient: OkHttpClient
+
+    @Inject
+    lateinit var serverDao: ServerDao
+
+    @Inject
+    lateinit var trackDao: TrackDao
+
+    @Inject
+    lateinit var subsonicApiClient: SubsonicApiClient
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -198,7 +225,7 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            // M1 stub browse tree for future Android Auto integration.
+            // Browse tree stub for future Android Auto integration.
             return Futures.immediateFuture(
                 LibraryResult.ofItemList(ImmutableList.of(), params),
             )
@@ -209,20 +236,107 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> {
-            val resolved = mediaItems.map { item ->
-                if (item.localConfiguration != null) {
-                    item
-                } else {
-                    val uri = item.requestMetadata.mediaUri
-                    if (uri != null) {
-                        item.buildUpon().setUri(uri).build()
-                    } else {
+            val needsRemoteResolution = mediaItems.any { item ->
+                item.localConfiguration == null && item.requestMetadata.mediaUri == null
+            }
+            if (!needsRemoteResolution) {
+                val fastResolved = mediaItems.map { item ->
+                    if (item.localConfiguration != null) {
                         item
+                    } else {
+                        val uri = item.requestMetadata.mediaUri
+                        if (uri != null) {
+                            item.buildUpon().setUri(uri).build()
+                        } else {
+                            item
+                        }
                     }
                 }
+                return Futures.immediateFuture(fastResolved)
             }
-            return Futures.immediateFuture(resolved)
+
+            return serviceScope.future(Dispatchers.IO) {
+                resolveMediaItemsOnIo(mediaItems)
+            }
         }
+    }
+
+    private suspend fun resolveMediaItemsOnIo(mediaItems: List<MediaItem>): List<MediaItem> {
+        val prefs = preferencesRepository.getCurrentPreferences()
+        val effectiveQuality = StreamingQualityResolver.resolve(
+            isMeteredOrCellular = isCurrentNetworkMeteredOrCellular(),
+            wifiQuality = prefs.wifiStreamQuality,
+            cellularQuality = prefs.cellularStreamQuality,
+        )
+        val serverCache = mutableMapOf<Long, SubsonicServer?>()
+
+        return mediaItems.map { item ->
+            if (item.localConfiguration != null) {
+                return@map item
+            }
+            val requestUri = item.requestMetadata.mediaUri
+            if (requestUri != null) {
+                return@map item.buildUpon().setUri(requestUri).build()
+            }
+
+            var serverId = TrackMediaItemMapper.extractSubsonicServerId(item)
+            var songId = TrackMediaItemMapper.extractSubsonicSongId(item)
+
+            // Local-first check against Room in case the track finished downloading after queueing.
+            val trackId = TrackMediaItemMapper.extractTrackId(item)
+            if (trackId != null) {
+                val dbTrack = runCatching { trackDao.getById(trackId) }.getOrNull()
+                if (dbTrack != null) {
+                    if (StreamingQualityResolver.shouldPlayLocal(dbTrack.localUri, dbTrack.localPath)) {
+                        val localResolved = dbTrack.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                            ?: dbTrack.localPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)) }
+                        if (localResolved != null) {
+                            return@map item.buildUpon().setUri(localResolved).build()
+                        }
+                    }
+                    if (serverId == null) serverId = dbTrack.subsonicServerId
+                    if (songId == null) songId = dbTrack.subsonicSongId
+                }
+            }
+
+            if (serverId != null && !songId.isNullOrBlank()) {
+                val server = serverCache.getOrPut(serverId) {
+                    runCatching { serverDao.getById(serverId)?.toDomain() }.getOrNull()
+                }
+                val streamUrl = server?.let { resolvedServer ->
+                    runCatching {
+                        subsonicApiClient.buildStreamUrl(
+                            server = resolvedServer,
+                            songId = songId,
+                            quality = effectiveQuality,
+                        )
+                    }.getOrNull()
+                }
+                if (!streamUrl.isNullOrBlank()) {
+                    // Use a stable cache key independent of salted Subsonic auth tokens so
+                    // LRU cache hits work reliably across replays and seeks.
+                    val cacheKey = "subsonic_${serverId}_${songId}_${effectiveQuality.name}"
+                    return@map item.buildUpon()
+                        .setUri(Uri.parse(streamUrl))
+                        .setCustomCacheKey(cacheKey)
+                        .build()
+                }
+            }
+
+            item
+        }
+    }
+
+    private fun isCurrentNetworkMeteredOrCellular(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val activeNetwork = cm.activeNetwork ?: return cm.isActiveNetworkMetered
+        val capabilities = cm.getNetworkCapabilities(activeNetwork)
+            ?: return cm.isActiveNetworkMetered
+        val isCellularOnly = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        return isCellularOnly || cm.isActiveNetworkMetered
     }
 
     override fun onCreate() {
@@ -252,7 +366,12 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            streamCacheManager.buildCacheDataSourceFactory(okHttpClient),
+        )
+
         exoPlayer = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(media3AudioAttributes, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -302,6 +421,8 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 currentReplayGainMode = prefs.replayGainMode
                 currentAudioFocusPolicy = prefs.audioFocusPolicy
                 autoResumeOnBluetooth = prefs.autoResumeOnBluetooth
+
+                streamCacheManager.updateCacheLimitMb(prefs.streamCacheLimitMb)
 
                 if (replayGainChanged) {
                     applyReplayGainForMediaItem(exoPlayer.currentMediaItem)

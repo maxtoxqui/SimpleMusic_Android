@@ -18,11 +18,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simpleopen.music.R
+import com.simpleopen.music.domain.model.DownloadStatus
 import com.simpleopen.music.domain.model.Track
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,6 +63,9 @@ fun TrackRow(
     onToggleFavorite: () -> Unit,
     onGoToAlbum: (() -> Unit)? = null,
     onGoToArtist: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onDownloadTrack: (() -> Unit)? = null,
+    onRemoveDownload: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isCurrentTrack: Boolean = false,
     showArtwork: Boolean = true,
@@ -74,6 +82,9 @@ fun TrackRow(
             onToggleFavorite = onToggleFavorite,
             onGoToAlbum = onGoToAlbum,
             onGoToArtist = onGoToArtist,
+            onAddToPlaylist = onAddToPlaylist,
+            onDownloadTrack = onDownloadTrack,
+            onRemoveDownload = onRemoveDownload,
             isCurrentTrack = isCurrentTrack,
             showArtwork = showArtwork,
             showTrackNumber = showTrackNumber,
@@ -173,6 +184,9 @@ private fun TrackRowContent(
     onToggleFavorite: () -> Unit,
     onGoToAlbum: (() -> Unit)?,
     onGoToArtist: (() -> Unit)?,
+    onAddToPlaylist: (() -> Unit)?,
+    onDownloadTrack: (() -> Unit)?,
+    onRemoveDownload: (() -> Unit)?,
     isCurrentTrack: Boolean,
     showArtwork: Boolean,
     showTrackNumber: Boolean,
@@ -194,6 +208,12 @@ private fun TrackRowContent(
     } else {
         MaterialTheme.colorScheme.surface
     }
+
+    val isRemoteDownloadable = track.subsonicServerId != null &&
+        track.subsonicSongId != null &&
+        track.localUri == null &&
+        track.downloadStatus != DownloadStatus.DOWNLOADING &&
+        track.downloadStatus != DownloadStatus.QUEUED
 
     Row(
         modifier = Modifier
@@ -288,6 +308,28 @@ private fun TrackRowContent(
                     audioQuality = track.audioQuality,
                     compact = true,
                 )
+                when (track.downloadStatus) {
+                    DownloadStatus.DOWNLOADED -> {
+                        Icon(
+                            imageVector = Icons.Rounded.DownloadDone,
+                            contentDescription = stringResource(R.string.download_status_downloaded),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+
+                    DownloadStatus.DOWNLOADING,
+                    DownloadStatus.QUEUED -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+
+                    DownloadStatus.NONE,
+                    DownloadStatus.FAILED -> Unit
+                }
             }
         }
 
@@ -329,6 +371,51 @@ private fun TrackRowContent(
                         onAddToQueue()
                     },
                 )
+                if (onAddToPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.playlist_add_to)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        },
+                    )
+                }
+                if (onDownloadTrack != null && isRemoteDownloadable) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.download_track_original)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDownloadTrack()
+                        },
+                    )
+                }
+                if (onRemoveDownload != null && track.downloadStatus == DownloadStatus.DOWNLOADED) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.download_delete)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onRemoveDownload()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = {
                         Text(

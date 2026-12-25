@@ -13,4 +13,12 @@ object Routes {
     const val ARG_ARTIST_ID = "artistId"
     const val ARTIST_DETAIL = "artist/{$ARG_ARTIST_ID}"
     fun artistDetail(artistId: Long): String = "artist/$artistId"
+
+    const val ARG_PLAYLIST_ID = "playlistId"
+    const val PLAYLIST_DETAIL = "playlist/{$ARG_PLAYLIST_ID}"
+    fun playlistDetail(playlistId: Long): String = "playlist/$playlistId"
+
+    const val SERVERS = "settings/servers"
+    const val STORAGE = "settings/storage"
+    const val FAVORITES = "favorites"
 }
