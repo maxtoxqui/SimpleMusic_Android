@@ -465,6 +465,48 @@ class SimpleMusicDatabaseTest {
         }
     }
 
+    @Test
+    fun pruneOrphanedPlaylistTracks_removesDeletedTrackEntriesAndCompactsPositions() = runTest {
+        val t1 = sampleTrack(id = 101L, title = "Remote One", normalizedTitle = "remote one", subsonicSongId = "s1")
+        val t2 = sampleTrack(id = 102L, title = "Local Two", normalizedTitle = "local two")
+        val t3 = sampleTrack(id = 103L, title = "Local Three", normalizedTitle = "local three")
+        database.trackDao().upsertAll(listOf(t1, t2, t3))
+
+        val playlistId = database.playlistDao().create(PlaylistEntity(name = "Mixed"))
+        database.playlistDao().addTracksToPlaylist(playlistId, listOf(101L, 102L, 103L))
+
+        // Delete remote track 101L (simulating server deletion or sync removal)
+        database.trackDao().deleteById(101L)
+        database.playlistDao().pruneOrphanedPlaylistTracks()
+
+        val entriesAfterPrune = database.playlistDao().getPlaylistTrackEntries(playlistId)
+        assertEquals(listOf(102L, 103L), entriesAfterPrune.map { it.trackId })
+        assertEquals(listOf(0, 1), entriesAfterPrune.map { it.position })
+
+        // Removing visible index 0 now deletes 102L cleanly instead of an invisible orphan
+        database.playlistDao().removeTrackAt(playlistId, 0)
+        assertEquals(listOf(103L), database.playlistDao().getPlaylistTracks(playlistId).map { it.id })
+    }
+
+    @Test
+    fun resetNonDownloadedStatuses_clearsActiveAndFailedWithoutTouchingDownloaded() = runTest {
+        database.trackDao().upsertAll(
+            listOf(
+                sampleTrack(id = 201L, title = "Queued", normalizedTitle = "queued", subsonicSongId = "q1", downloadStatus = DownloadStatus.QUEUED),
+                sampleTrack(id = 202L, title = "Downloading", normalizedTitle = "downloading", subsonicSongId = "d1", downloadStatus = DownloadStatus.DOWNLOADING),
+                sampleTrack(id = 203L, title = "Failed", normalizedTitle = "failed", subsonicSongId = "f1", downloadStatus = DownloadStatus.FAILED),
+                sampleTrack(id = 204L, title = "Done", normalizedTitle = "done", localUri = "content://media/204", subsonicSongId = "ok1", downloadStatus = DownloadStatus.DOWNLOADED),
+            ),
+        )
+
+        database.trackDao().resetNonDownloadedStatuses()
+
+        assertEquals(DownloadStatus.NONE, database.trackDao().getById(201L)!!.downloadStatus)
+        assertEquals(DownloadStatus.NONE, database.trackDao().getById(202L)!!.downloadStatus)
+        assertEquals(DownloadStatus.NONE, database.trackDao().getById(203L)!!.downloadStatus)
+        assertEquals(DownloadStatus.DOWNLOADED, database.trackDao().getById(204L)!!.downloadStatus)
+    }
+
     private fun sampleTrack(
         id: Long,
         title: String,

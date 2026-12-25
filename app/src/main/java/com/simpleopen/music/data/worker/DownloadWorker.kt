@@ -16,6 +16,7 @@ import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.local.storage.DownloadStorageManager
+import com.simpleopen.music.data.remote.subsonic.ServerEndpointResolver
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.domain.model.DownloadStatus
 import dagger.assisted.Assisted
@@ -41,6 +42,7 @@ class DownloadWorker @AssistedInject constructor(
     private val trackDao: TrackDao,
     private val serverDao: ServerDao,
     private val subsonicApiClient: SubsonicApiClient,
+    private val endpointResolver: ServerEndpointResolver,
     private val downloadStorageManager: DownloadStorageManager,
     private val preferencesRepository: PreferencesRepository,
     private val okHttpClient: OkHttpClient,
@@ -115,9 +117,14 @@ class DownloadWorker @AssistedInject constructor(
             var lastReportedPercent = -1
 
             val savedFile = withContext(Dispatchers.IO) {
-                downloadClient.newCall(request).execute().use { response ->
+                val call = downloadClient.newCall(request)
+                call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code} downloading track $trackId")
+                        val code = response.code
+                        if (code in 400..499 && code != 408 && code != 429) {
+                            throw IllegalStateException("Permanent HTTP $code downloading track $trackId")
+                        }
+                        throw IOException("HTTP $code downloading track $trackId")
                     }
 
                     val contentType = response.header("Content-Type")
@@ -144,6 +151,10 @@ class DownloadWorker @AssistedInject constructor(
                         mimeType = contentType,
                         customFolderUri = prefs.customDownloadFolderUri,
                         onBytesWritten = { bytesWritten ->
+                            if (isStopped) {
+                                call.cancel()
+                                throw CancellationException("Download cancelled for track $trackId")
+                            }
                             if (contentLength > 0L) {
                                 val pct = ((bytesWritten * 100L) / contentLength)
                                     .toInt()
@@ -187,6 +198,9 @@ class DownloadWorker @AssistedInject constructor(
             }
             throw cancelled
         } catch (_: IOException) {
+            if (!server.localUrl.isNullOrBlank() && !server.remoteUrl.isNullOrBlank()) {
+                endpointResolver.invalidate(server.id)
+            }
             if (runAttemptCount < MAX_RETRY_ATTEMPTS) {
                 trackDao.updateDownloadStatus(trackId, DownloadStatus.QUEUED)
                 Result.retry()

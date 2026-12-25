@@ -94,10 +94,13 @@ class LocalLibraryScanner @Inject constructor(
                     }
                     // Rebuild albums and artists from full track table so M2 Subsonic tracks stay intact
                     val allTracks = trackDao.getAllTracks()
-                    val (_, allAlbums, allArtists) = if (allTracks.size == finalTracks.size) {
+                    val (normalizedAllTracks, allAlbums, allArtists) = if (allTracks.size == finalTracks.size) {
                         Triple(finalTracks, albums, artists)
                     } else {
                         buildRelationalEntities(allTracks)
+                    }
+                    if (allTracks.size != finalTracks.size && normalizedAllTracks.isNotEmpty()) {
+                        trackDao.upsertAll(normalizedAllTracks)
                     }
                     albumDao.replaceAll(allAlbums)
                     artistDao.replaceAll(allArtists)

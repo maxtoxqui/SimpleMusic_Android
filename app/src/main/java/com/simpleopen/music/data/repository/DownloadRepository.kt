@@ -10,6 +10,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.simpleopen.music.audio.StreamCacheManager
+import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.local.storage.DownloadStorageManager
@@ -35,6 +36,7 @@ import javax.inject.Singleton
 class DownloadRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val trackDao: TrackDao,
+    private val playlistDao: PlaylistDao,
     private val downloadStorageManager: DownloadStorageManager,
     private val streamCacheManager: StreamCacheManager,
     private val preferencesRepository: PreferencesRepository,
@@ -131,6 +133,7 @@ class DownloadRepository @Inject constructor(
             trackDao.clearDownload(trackId)
         } else if (track.downloadStatus == DownloadStatus.DOWNLOADED) {
             trackDao.deleteById(trackId)
+            playlistDao.pruneOrphanedPlaylistTracks()
         }
     }
 
@@ -174,7 +177,9 @@ class DownloadRepository @Inject constructor(
 
     suspend fun clearAllDownloads() = withContext(ioDispatcher) {
         WorkManager.getInstance(context).cancelAllWorkByTag(TAG_ALL_DOWNLOADS)
+        trackDao.resetNonDownloadedStatuses()
         val downloadedTracks = trackDao.getDownloadedTracks()
+        var deletedAnyTrackRow = false
         for (track in downloadedTracks) {
             val target = track.localUri ?: track.localPath
             if (!target.isNullOrBlank()) {
@@ -184,7 +189,11 @@ class DownloadRepository @Inject constructor(
                 trackDao.clearDownload(track.id)
             } else {
                 trackDao.deleteById(track.id)
+                deletedAnyTrackRow = true
             }
+        }
+        if (deletedAnyTrackRow) {
+            playlistDao.pruneOrphanedPlaylistTracks()
         }
     }
 

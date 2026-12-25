@@ -298,4 +298,26 @@ interface PlaylistDao {
         decrementPositionsAfter(playlistId, position)
         touchUpdatedAt(playlistId, updatedAtEpochMs)
     }
+
+    @Query("SELECT DISTINCT playlistId FROM playlist_tracks WHERE trackId NOT IN (SELECT id FROM tracks)")
+    suspend fun getPlaylistIdsWithOrphanedTracks(): List<Long>
+
+    @Query("DELETE FROM playlist_tracks WHERE trackId NOT IN (SELECT id FROM tracks)")
+    suspend fun deleteOrphanedPlaylistTrackRows()
+
+    @Transaction
+    suspend fun pruneOrphanedPlaylistTracks() {
+        val affectedPlaylistIds = getPlaylistIdsWithOrphanedTracks()
+        if (affectedPlaylistIds.isEmpty()) return
+        deleteOrphanedPlaylistTrackRows()
+        val now = System.currentTimeMillis()
+        for (playlistId in affectedPlaylistIds) {
+            val remainingTrackIds = getPlaylistTrackEntries(playlistId).map { it.trackId }
+            replacePlaylistTracks(
+                playlistId = playlistId,
+                trackIds = remainingTrackIds,
+                updatedAtEpochMs = now,
+            )
+        }
+    }
 }

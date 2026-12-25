@@ -111,20 +111,67 @@ class PlaylistRepository @Inject constructor(
         enqueueSyncIfNeeded(playlistId)
     }
 
-    suspend fun removeTrackFromPlaylist(playlistId: Long, position: Int) {
-        playlistDao.removeTrackAt(playlistId, position)
+    suspend fun removeTrackFromPlaylist(
+        playlistId: Long,
+        position: Int,
+        offlineOnly: Boolean = false,
+    ) {
+        val targetPosition = if (offlineOnly) {
+            resolveOfflineVisiblePosition(playlistId, position) ?: return
+        } else {
+            position
+        }
+        playlistDao.removeTrackAt(playlistId, targetPosition)
         enqueueSyncIfNeeded(playlistId)
     }
 
-    suspend fun movePlaylistTrack(playlistId: Long, from: Int, to: Int) {
+    suspend fun movePlaylistTrack(
+        playlistId: Long,
+        from: Int,
+        to: Int,
+        offlineOnly: Boolean = false,
+    ) {
         val entries = playlistDao.getPlaylistTrackEntries(playlistId)
-        if (from !in entries.indices || to !in entries.indices || from == to) return
+        val actualFrom: Int
+        val actualTo: Int
+        if (offlineOnly) {
+            val offlineEntryIndices = resolveOfflineEntryIndices(entries)
+            if (from !in offlineEntryIndices.indices || to !in offlineEntryIndices.indices || from == to) {
+                return
+            }
+            actualFrom = offlineEntryIndices[from]
+            actualTo = offlineEntryIndices[to]
+        } else {
+            if (from !in entries.indices || to !in entries.indices || from == to) return
+            actualFrom = from
+            actualTo = to
+        }
 
         val reorderedTrackIds = entries.map { it.trackId }.toMutableList()
-        val moved = reorderedTrackIds.removeAt(from)
-        reorderedTrackIds.add(to, moved)
+        val moved = reorderedTrackIds.removeAt(actualFrom)
+        reorderedTrackIds.add(actualTo, moved)
         playlistDao.replacePlaylistTracks(playlistId, reorderedTrackIds)
         enqueueSyncIfNeeded(playlistId)
+    }
+
+    private suspend fun resolveOfflineVisiblePosition(playlistId: Long, visibleIndex: Int): Int? {
+        if (visibleIndex < 0) return null
+        val entries = playlistDao.getPlaylistTrackEntries(playlistId)
+        val offlineIndices = resolveOfflineEntryIndices(entries)
+        val entryIndex = offlineIndices.getOrNull(visibleIndex) ?: return null
+        return entries[entryIndex].position
+    }
+
+    private suspend fun resolveOfflineEntryIndices(
+        entries: List<com.simpleopen.music.data.local.db.entity.PlaylistTrackEntity>,
+    ): List<Int> {
+        if (entries.isEmpty()) return emptyList()
+        val tracksById = trackDao.getByIds(entries.map { it.trackId }.distinct())
+            .associateBy { it.id }
+        return entries.indices.filter { idx ->
+            val track = tracksById[entries[idx].trackId]
+            track != null && !track.localUri.isNullOrBlank()
+        }
     }
 
     suspend fun setSyncToSubsonic(

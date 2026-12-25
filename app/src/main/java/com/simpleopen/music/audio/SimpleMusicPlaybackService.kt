@@ -40,7 +40,6 @@ import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.domain.model.AudioFocusPolicy
 import com.simpleopen.music.domain.model.ReplayGainMode
-import com.simpleopen.music.domain.model.SubsonicServer
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +48,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Inject
@@ -268,7 +268,26 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             wifiQuality = prefs.wifiStreamQuality,
             cellularQuality = prefs.cellularStreamQuality,
         )
-        val serverCache = mutableMapOf<Long, SubsonicServer?>()
+
+        val trackIdsToLookup = mediaItems.mapNotNull { item ->
+            if (item.localConfiguration == null && item.requestMetadata.mediaUri == null) {
+                TrackMediaItemMapper.extractTrackId(item)
+            } else {
+                null
+            }
+        }.distinct()
+
+        val dbTracksById = if (trackIdsToLookup.isNotEmpty()) {
+            runCatching {
+                trackIdsToLookup.chunked(SQLITE_IN_CHUNK_SIZE)
+                    .flatMap { chunk -> trackDao.getByIds(chunk) }
+                    .associateBy { it.id }
+            }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+
+        val streamTargetCache = mutableMapOf<Long, SubsonicApiClient.ResolvedStreamTarget?>()
 
         return mediaItems.map { item ->
             if (item.localConfiguration != null) {
@@ -284,34 +303,30 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
 
             // Local-first check against Room in case the track finished downloading after queueing.
             val trackId = TrackMediaItemMapper.extractTrackId(item)
-            if (trackId != null) {
-                val dbTrack = runCatching { trackDao.getById(trackId) }.getOrNull()
-                if (dbTrack != null) {
-                    if (StreamingQualityResolver.shouldPlayLocal(dbTrack.localUri, dbTrack.localPath)) {
-                        val localResolved = dbTrack.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
-                            ?: dbTrack.localPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)) }
-                        if (localResolved != null) {
-                            return@map item.buildUpon().setUri(localResolved).build()
-                        }
+            val dbTrack = trackId?.let { dbTracksById[it] }
+            if (dbTrack != null) {
+                if (StreamingQualityResolver.shouldPlayLocal(dbTrack.localUri, dbTrack.localPath)) {
+                    val localResolved = dbTrack.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                        ?: dbTrack.localPath?.takeIf { it.isNotBlank() }?.let { Uri.fromFile(File(it)) }
+                    if (localResolved != null) {
+                        return@map item.buildUpon().setUri(localResolved).build()
                     }
-                    if (serverId == null) serverId = dbTrack.subsonicServerId
-                    if (songId == null) songId = dbTrack.subsonicSongId
                 }
+                if (serverId == null) serverId = dbTrack.subsonicServerId
+                if (songId == null) songId = dbTrack.subsonicSongId
             }
 
             if (serverId != null && !songId.isNullOrBlank()) {
-                val server = serverCache.getOrPut(serverId) {
-                    runCatching { serverDao.getById(serverId)?.toDomain() }.getOrNull()
-                }
-                val streamUrl = server?.let { resolvedServer ->
+                val streamTarget = streamTargetCache.getOrPut(serverId) {
                     runCatching {
-                        subsonicApiClient.buildStreamUrl(
-                            server = resolvedServer,
-                            songId = songId,
-                            quality = effectiveQuality,
-                        )
+                        val server = serverDao.getById(serverId)?.toDomain() ?: return@runCatching null
+                        subsonicApiClient.resolveStreamTarget(server)
                     }.getOrNull()
                 }
+                val streamUrl = streamTarget?.buildStreamUrl(
+                    songId = songId,
+                    quality = effectiveQuality,
+                )
                 if (!streamUrl.isNullOrBlank()) {
                     // Use a stable cache key independent of salted Subsonic auth tokens so
                     // LRU cache hits work reliably across replays and seeks.
@@ -422,7 +437,9 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 currentAudioFocusPolicy = prefs.audioFocusPolicy
                 autoResumeOnBluetooth = prefs.autoResumeOnBluetooth
 
-                streamCacheManager.updateCacheLimitMb(prefs.streamCacheLimitMb)
+                withContext(Dispatchers.IO) {
+                    streamCacheManager.updateCacheLimitMb(prefs.streamCacheLimitMb)
+                }
 
                 if (replayGainChanged) {
                     applyReplayGainForMediaItem(exoPlayer.currentMediaItem)
@@ -531,5 +548,6 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         const val MEDIA_ROOT_ID = "simple_music_root"
         private const val FULL_VOLUME = 1.0f
         private const val DUCK_VOLUME = 0.2f
+        private const val SQLITE_IN_CHUNK_SIZE = 450
     }
 }
