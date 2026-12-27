@@ -118,7 +118,6 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private var autoResumeOnBluetooth: Boolean = false
     private var currentCrossfadeSeconds: Int = 0
     private var usbBitPerfectEnabled: Boolean = false
-    private var lastOfflineOnlyMode: Boolean? = null
 
     private var activeFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus: Boolean = false
@@ -737,24 +736,17 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 val focusPolicyChanged = prefs.audioFocusPolicy != currentAudioFocusPolicy
                 val crossfadeChanged = prefs.crossfadeSeconds != currentCrossfadeSeconds
                 val usbChanged = prefs.usbBitPerfectEnabled != usbBitPerfectEnabled
-                val exitedOfflineOnly = lastOfflineOnlyMode == true && !prefs.offlineOnlyMode
 
                 currentReplayGainMode = prefs.replayGainMode
                 currentAudioFocusPolicy = prefs.audioFocusPolicy
                 autoResumeOnBluetooth = prefs.autoResumeOnBluetooth
                 currentCrossfadeSeconds = prefs.crossfadeSeconds
                 usbBitPerfectEnabled = prefs.usbBitPerfectEnabled
-                lastOfflineOnlyMode = prefs.offlineOnlyMode
 
                 withContext(Dispatchers.IO) {
                     streamCacheManager.updateCacheLimitMb(prefs.streamCacheLimitMb)
                 }
 
-                if (exitedOfflineOnly) {
-                    launch(Dispatchers.IO) {
-                        scrobbleRepository.scheduleSyncIfNeeded()
-                    }
-                }
                 if (replayGainChanged) {
                     applyReplayGainForMediaItem(exoPlayer.currentMediaItem)
                 }

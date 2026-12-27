@@ -69,9 +69,13 @@ interface PlayEventDao {
         SELECT tracks.*, COUNT(play_events.id) AS playCount
         FROM play_events
         INNER JOIN tracks ON tracks.id = play_events.trackId
-        WHERE tracks.artistId = :artistId
+        WHERE (tracks.artistId = :artistId OR tracks.albumId IN (SELECT id FROM albums WHERE artistId = :artistId))
           AND play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
         LIMIT :limit
@@ -80,7 +84,7 @@ interface PlayEventDao {
     fun observeArtistTopTracks(
         artistId: Long,
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 10,
     ): Flow<List<TrackPlayCountRow>>
 
@@ -89,9 +93,13 @@ interface PlayEventDao {
         SELECT tracks.*, COUNT(play_events.id) AS playCount
         FROM play_events
         INNER JOIN tracks ON tracks.id = play_events.trackId
-        WHERE tracks.artistId = :artistId
+        WHERE (tracks.artistId = :artistId OR tracks.albumId IN (SELECT id FROM albums WHERE artistId = :artistId))
           AND play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
         LIMIT :limit
@@ -100,7 +108,7 @@ interface PlayEventDao {
     suspend fun getArtistTopTracks(
         artistId: Long,
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 10,
     ): List<TrackPlayCountRow>
 
@@ -110,7 +118,11 @@ interface PlayEventDao {
         FROM play_events
         INNER JOIN tracks ON tracks.id = play_events.trackId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
         LIMIT :limit
@@ -118,7 +130,7 @@ interface PlayEventDao {
     )
     fun observeTopTracks(
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 25,
     ): Flow<List<TrackPlayCountRow>>
 
@@ -128,7 +140,11 @@ interface PlayEventDao {
         FROM play_events
         INNER JOIN tracks ON tracks.id = play_events.trackId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
         LIMIT :limit
@@ -136,7 +152,7 @@ interface PlayEventDao {
     )
     suspend fun getTopTracks(
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 25,
     ): List<TrackPlayCountRow>
 
@@ -150,7 +166,11 @@ interface PlayEventDao {
         INNER JOIN tracks ON tracks.id = play_events.trackId
         INNER JOIN artists ON artists.id = tracks.artistId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY artists.id
         ORDER BY playCount DESC, listenedDurationMs DESC, artists.name COLLATE NOCASE ASC
         LIMIT :limit
@@ -158,7 +178,7 @@ interface PlayEventDao {
     )
     fun observeTopArtists(
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 10,
     ): Flow<List<ArtistPlayCountRow>>
 
@@ -172,7 +192,11 @@ interface PlayEventDao {
         INNER JOIN tracks ON tracks.id = play_events.trackId
         INNER JOIN artists ON artists.id = tracks.artistId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY artists.id
         ORDER BY playCount DESC, listenedDurationMs DESC, artists.name COLLATE NOCASE ASC
         LIMIT :limit
@@ -180,7 +204,7 @@ interface PlayEventDao {
     )
     suspend fun getTopArtists(
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 10,
     ): List<ArtistPlayCountRow>
 
@@ -194,7 +218,11 @@ interface PlayEventDao {
         INNER JOIN tracks ON tracks.id = play_events.trackId
         INNER JOIN albums ON albums.id = tracks.albumId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         GROUP BY albums.id
         ORDER BY playCount DESC, listenedDurationMs DESC, albums.title COLLATE NOCASE ASC
         LIMIT :limit
@@ -202,7 +230,7 @@ interface PlayEventDao {
     )
     fun observeTopAlbums(
         sinceEpochMs: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 10,
     ): Flow<List<AlbumPlayCountRow>>
 
@@ -211,14 +239,18 @@ interface PlayEventDao {
         SELECT tracks.*
         FROM play_events
         INNER JOIN tracks ON tracks.id = play_events.trackId
-        WHERE (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+        WHERE (
+            :sourceMode = 'BOTH'
+            OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+            OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+        )
         GROUP BY tracks.id
         ORDER BY MAX(play_events.playedAtEpochMs) DESC
         LIMIT :limit
         """,
     )
     fun observeRecentlyPlayedTracks(
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
         limit: Int = 15,
     ): Flow<List<TrackEntity>>
 

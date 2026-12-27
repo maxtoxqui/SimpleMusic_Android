@@ -26,6 +26,8 @@ import com.simpleopen.music.data.local.lyrics.AndroidSidecarLrcStore
 import com.simpleopen.music.data.local.lyrics.EmbeddedLyricsReader
 import com.simpleopen.music.data.local.lyrics.SidecarLrcStore
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.network.NetworkStateMonitor
+import com.simpleopen.music.data.network.NetworkStateProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -117,6 +119,12 @@ object AppModule {
     fun provideSidecarLrcStore(
         impl: AndroidSidecarLrcStore,
     ): SidecarLrcStore = impl
+
+    @Provides
+    @Singleton
+    fun provideNetworkStateProvider(
+        impl: NetworkStateMonitor,
+    ): NetworkStateProvider = impl
 
     @Provides
     @Singleton

@@ -158,18 +158,14 @@ class ScrobbleRepository internal constructor(
                     attempts = 0,
                 ),
             )
-            val offlineOnly = preferencesRepository.getCurrentPreferences().offlineOnlyMode
-            if (!offlineOnly) {
-                scheduleSyncWorker()
-            }
+            scheduleSyncWorker()
         }
 
         eventId
     }
 
     suspend fun scheduleSyncIfNeeded() = withContext(ioDispatcher) {
-        val offlineOnly = preferencesRepository.getCurrentPreferences().offlineOnlyMode
-        if (!offlineOnly && pendingScrobbleDao.count() > 0) {
+        if (pendingScrobbleDao.count() > 0) {
             scheduleSyncWorker()
         }
     }
@@ -178,14 +174,6 @@ class ScrobbleRepository internal constructor(
         serverIdFilter: Long? = null,
     ): ScrobbleFlushResult = withContext(ioDispatcher) {
         flushMutex.withLock {
-            if (preferencesRepository.getCurrentPreferences().offlineOnlyMode) {
-                return@withLock ScrobbleFlushResult(
-                    flushed = 0,
-                    remaining = pendingScrobbleDao.count(),
-                    skippedOffline = true,
-                )
-            }
-
             val pendingItems = if (serverIdFilter != null) {
                 pendingScrobbleDao.getByServer(serverIdFilter)
             } else {

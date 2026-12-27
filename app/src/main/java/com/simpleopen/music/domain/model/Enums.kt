@@ -48,3 +48,29 @@ enum class AudioFocusPolicy {
     DUCK,
     PAUSE,
 }
+
+enum class LibrarySourceMode {
+    OFFLINE,
+    BOTH,
+    ONLINE,
+}
+
+enum class TrackSourceType {
+    LOCAL,
+    DOWNLOADED_SUBSONIC,
+    ONLINE_SUBSONIC,
+}
+
+enum class MetadataNetworkPolicy {
+    ALWAYS,
+    WIFI_ONLY,
+    NEVER,
+}
+
+enum class MetadataRefreshInterval(val days: Int?) {
+    DAILY(1),
+    WEEKLY(7),
+    BIWEEKLY(14),
+    MONTHLY(30),
+    MANUAL(null),
+}

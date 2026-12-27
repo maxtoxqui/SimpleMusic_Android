@@ -9,6 +9,7 @@ import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.di.IoDispatcher
 import com.simpleopen.music.domain.artist.FuzzyTrackMatcher
 import com.simpleopen.music.domain.mix.SmartMixGenerator
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.QuickExploreData
 import com.simpleopen.music.domain.model.SimilarArtistInfo
 import com.simpleopen.music.domain.model.SmartMix
@@ -37,10 +38,11 @@ class SmartMixRepository @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
     suspend fun buildHomeMixes(
-        offlineOnly: Boolean,
+        sourceMode: LibrarySourceMode,
         seed: Long = defaultDailySeed(),
     ): List<SmartMix> = withContext(ioDispatcher) {
-        val allTracks = trackDao.getTracks(offlineOnly).map { it.toDomain() }
+        val mode = sourceMode.name
+        val allTracks = trackDao.getTracks(mode).map { it.toDomain() }
         if (allTracks.isEmpty()) return@withContext emptyList()
 
         val nowMs = System.currentTimeMillis()
@@ -50,7 +52,7 @@ class SmartMixRepository @Inject constructor(
         // 1. Weekly Top Mix
         val weeklyTop = playEventDao.getTopTracks(
             sinceEpochMs = (nowMs - 7L * SmartMixGenerator.DAY_MS).coerceAtLeast(0L),
-            offlineOnly = offlineOnly,
+            sourceMode = mode,
             limit = 40,
         ).map { it.track.toDomain() }
         val weeklyMixTracks = SmartMixGenerator.generateWeeklyTopMix(weeklyTop)
@@ -61,7 +63,7 @@ class SmartMixRepository @Inject constructor(
         // 2. Monthly Top Mix
         val monthlyTop = playEventDao.getTopTracks(
             sinceEpochMs = (nowMs - 30L * SmartMixGenerator.DAY_MS).coerceAtLeast(0L),
-            offlineOnly = offlineOnly,
+            sourceMode = mode,
             limit = 40,
         ).map { it.track.toDomain() }
         val monthlyMixTracks = SmartMixGenerator.generateMonthlyTopMix(monthlyTop)
@@ -142,7 +144,7 @@ class SmartMixRepository @Inject constructor(
         // 8. Artist Radio Mixes (up to 2 seeded by top played or largest catalog artists)
         val topPlayedArtists = playEventDao.getTopArtists(
             sinceEpochMs = (nowMs - 30L * SmartMixGenerator.DAY_MS).coerceAtLeast(0L),
-            offlineOnly = offlineOnly,
+            sourceMode = mode,
             limit = 2,
         ).map { it.artist.toDomain() }
 
@@ -162,7 +164,7 @@ class SmartMixRepository @Inject constructor(
             val radioTracks = SmartMixGenerator.generateArtistRadio(
                 seedArtistId = artist.id,
                 allTracks = allTracks,
-                similarArtistIds = loadCachedSimilarArtistIds(artist.id, offlineOnly),
+                similarArtistIds = loadCachedSimilarArtistIds(artist.id, sourceMode),
                 random = Random(mixSeed(seed, radioId)),
             )
             if (radioTracks.isNotEmpty()) {
@@ -181,10 +183,11 @@ class SmartMixRepository @Inject constructor(
 
     suspend fun generateMixById(
         mixId: String,
-        offlineOnly: Boolean,
+        sourceMode: LibrarySourceMode,
         seed: Long = defaultDailySeed(),
     ): SmartMix? = withContext(ioDispatcher) {
-        val allTracks = trackDao.getTracks(offlineOnly).map { it.toDomain() }
+        val mode = sourceMode.name
+        val allTracks = trackDao.getTracks(mode).map { it.toDomain() }
         if (allTracks.isEmpty()) return@withContext null
         val nowMs = System.currentTimeMillis()
         val playHistory = loadPlayHistoryMap()
@@ -193,7 +196,7 @@ class SmartMixRepository @Inject constructor(
             mixId == WEEKLY_TOP_ID -> {
                 val top = playEventDao.getTopTracks(
                     sinceEpochMs = (nowMs - 7L * SmartMixGenerator.DAY_MS).coerceAtLeast(0L),
-                    offlineOnly = offlineOnly,
+                    sourceMode = mode,
                     limit = 50,
                 ).map { it.track.toDomain() }
                 buildMix(WEEKLY_TOP_ID, SmartMixType.WEEKLY_TOP, SmartMixGenerator.generateWeeklyTopMix(top))
@@ -202,7 +205,7 @@ class SmartMixRepository @Inject constructor(
             mixId == MONTHLY_TOP_ID -> {
                 val top = playEventDao.getTopTracks(
                     sinceEpochMs = (nowMs - 30L * SmartMixGenerator.DAY_MS).coerceAtLeast(0L),
-                    offlineOnly = offlineOnly,
+                    sourceMode = mode,
                     limit = 50,
                 ).map { it.track.toDomain() }
                 buildMix(MONTHLY_TOP_ID, SmartMixType.MONTHLY_TOP, SmartMixGenerator.generateMonthlyTopMix(top))
@@ -261,9 +264,9 @@ class SmartMixRepository @Inject constructor(
                 val artistId = mixId.removePrefix(ARTIST_RADIO_PREFIX).toLongOrNull() ?: return@withContext null
                 val artist = artistDao.getById(artistId)?.toDomain() ?: return@withContext null
                 val seedTracks = allTracks.filter { it.artistId == artistId }
-                val similarIds = loadCachedSimilarArtistIds(artistId, offlineOnly)
-                val remoteSimilarTracks = if (!offlineOnly) {
-                    fetchSubsonicSimilarTracks(artist.name, seedTracks, offlineOnly)
+                val similarIds = loadCachedSimilarArtistIds(artistId, sourceMode)
+                val remoteSimilarTracks = if (sourceMode != LibrarySourceMode.OFFLINE) {
+                    fetchSubsonicSimilarTracks(artist.name, seedTracks, sourceMode)
                 } else {
                     emptyList()
                 }
@@ -287,8 +290,8 @@ class SmartMixRepository @Inject constructor(
         }
     }
 
-    suspend fun discoverQuickExplore(offlineOnly: Boolean): QuickExploreData = withContext(ioDispatcher) {
-        val allTracks = trackDao.getTracks(offlineOnly).map { it.toDomain() }
+    suspend fun discoverQuickExplore(sourceMode: LibrarySourceMode): QuickExploreData = withContext(ioDispatcher) {
+        val allTracks = trackDao.getTracks(sourceMode.name).map { it.toDomain() }
         QuickExploreData(
             genres = SmartMixGenerator.discoverTopGenres(allTracks, minTracks = 2, maxGenres = 6),
             decades = SmartMixGenerator.discoverTopDecades(allTracks, minTracks = 2, maxDecades = 6),
@@ -306,7 +309,7 @@ class SmartMixRepository @Inject constructor(
 
     private suspend fun loadCachedSimilarArtistIds(
         artistId: Long,
-        offlineOnly: Boolean,
+        sourceMode: LibrarySourceMode,
     ): Set<Long> {
         val cached = artistProfileCacheDao.getByArtistId(artistId) ?: return emptySet()
         val similar = runCatching {
@@ -316,17 +319,17 @@ class SmartMixRepository @Inject constructor(
 
         val libraryArtists = artistDao.getAll().map { it.toDomain() }
         val resolved = FuzzyTrackMatcher.matchSimilarArtists(similar, libraryArtists)
-        if (!offlineOnly) {
+        if (sourceMode == LibrarySourceMode.BOTH) {
             return resolved.mapNotNull { it.libraryArtistId }.toSet()
         }
-        val offlineTrackArtistIds = trackDao.getTracks(offlineOnly = true).map { it.artistId }.toSet()
-        return resolved.mapNotNull { it.libraryArtistId }.filter { it in offlineTrackArtistIds }.toSet()
+        val modeArtistIds = trackDao.getTracks(sourceMode.name).map { it.artistId }.toSet()
+        return resolved.mapNotNull { it.libraryArtistId }.filter { it in modeArtistIds }.toSet()
     }
 
     private suspend fun fetchSubsonicSimilarTracks(
         artistName: String,
         artistTracks: List<Track>,
-        offlineOnly: Boolean,
+        sourceMode: LibrarySourceMode,
     ): List<Track> {
         val serverId = artistTracks.firstNotNullOfOrNull { it.subsonicServerId }
             ?: runCatching { serverDao.getActiveServers().firstOrNull()?.id }.getOrNull()
@@ -348,7 +351,7 @@ class SmartMixRepository @Inject constructor(
             if (songIds.isEmpty()) return emptyList()
 
             songIds.chunked(SQLITE_IN_CHUNK_SIZE)
-                .flatMap { chunk -> trackDao.getBySubsonicIds(server.id, chunk, offlineOnly) }
+                .flatMap { chunk -> trackDao.getBySubsonicIds(server.id, chunk, sourceMode.name) }
                 .map { it.toDomain() }
         } catch (cancelled: CancellationException) {
             throw cancelled

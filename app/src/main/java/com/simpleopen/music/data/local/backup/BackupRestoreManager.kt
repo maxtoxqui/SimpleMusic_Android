@@ -15,6 +15,9 @@ import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.remote.subsonic.UnifiedLibraryMerger
 import com.simpleopen.music.di.IoDispatcher
 import com.simpleopen.music.domain.model.AudioFocusPolicy
+import com.simpleopen.music.domain.model.LibrarySourceMode
+import com.simpleopen.music.domain.model.MetadataNetworkPolicy
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.ReplayGainMode
 import com.simpleopen.music.domain.model.StreamingQuality
 import com.simpleopen.music.simpleopen.i18n.LocaleManager
@@ -70,7 +73,7 @@ class BackupRestoreManager @Inject constructor(
 
         val favorites = favoriteEntities.map { it.toBackupKey() }
         val playlists = playlistEntities.map { pl ->
-            val trackEntities = playlistDao.getPlaylistTracks(pl.id, offlineOnly = false)
+            val trackEntities = playlistDao.getPlaylistTracks(pl.id, sourceMode = LibrarySourceMode.BOTH.name)
             PlaylistBackup(
                 name = pl.name,
                 description = pl.description,
@@ -104,6 +107,11 @@ class BackupRestoreManager @Inject constructor(
             wifiStreamQuality = prefs.wifiStreamQuality.name,
             cellularStreamQuality = prefs.cellularStreamQuality.name,
             streamCacheLimitMb = prefs.streamCacheLimitMb,
+            librarySourceMode = prefs.librarySourceMode.name,
+            metadataNetworkPolicy = prefs.metadataNetworkPolicy.name,
+            metadataRefreshInterval = prefs.metadataRefreshInterval.name,
+            metadataCacheLimitMb = prefs.metadataCacheLimitMb,
+            albumGridColumns = prefs.albumGridColumns,
         )
 
         val manifest = BackupManifest(
@@ -196,6 +204,11 @@ class BackupRestoreManager @Inject constructor(
             wifiStreamQuality = enumValueOrDefault(p.wifiStreamQuality, StreamingQuality.RAW),
             cellularStreamQuality = enumValueOrDefault(p.cellularStreamQuality, StreamingQuality.OPUS_192),
             streamCacheLimitMb = p.streamCacheLimitMb,
+            librarySourceMode = enumValueOrDefault(p.librarySourceMode, LibrarySourceMode.BOTH),
+            metadataNetworkPolicy = enumValueOrDefault(p.metadataNetworkPolicy, MetadataNetworkPolicy.WIFI_ONLY),
+            metadataRefreshInterval = enumValueOrDefault(p.metadataRefreshInterval, MetadataRefreshInterval.WEEKLY),
+            metadataCacheLimitMb = p.metadataCacheLimitMb,
+            albumGridColumns = p.albumGridColumns,
         )
 
         runCatching {
@@ -229,7 +242,7 @@ class BackupRestoreManager @Inject constructor(
             // Playlists (dedupe by name + createdAtEpochMs, or exact name + identical trackIds)
             val existingPlaylists = playlistDao.getAll()
             val existingSignatures = existingPlaylists.associateWith { pl ->
-                playlistDao.getPlaylistTracks(pl.id, offlineOnly = false).map { it.id }
+                playlistDao.getPlaylistTracks(pl.id, sourceMode = LibrarySourceMode.BOTH.name).map { it.id }
             }.toMutableMap()
             for (plBackup in payload.playlists) {
                 val resolvedIds = mutableListOf<Long>()

@@ -13,6 +13,7 @@ import com.simpleopen.music.domain.model.Album
 import com.simpleopen.music.domain.model.AlbumSortOrder
 import com.simpleopen.music.domain.model.Artist
 import com.simpleopen.music.domain.model.ArtistSortOrder
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.LibraryStats
 import com.simpleopen.music.domain.model.ScanState
 import com.simpleopen.music.domain.model.SearchResults
@@ -41,42 +42,58 @@ class LibraryRepository @Inject constructor(
 
     fun tracks(
         sort: TrackSortOrder = TrackSortOrder.TITLE_ASC,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Track>> {
+        val mode = sourceMode.name
         val source = when (sort) {
-            TrackSortOrder.TITLE_ASC -> trackDao.observeAllByTitleAsc(offlineOnly)
-            TrackSortOrder.TITLE_DESC -> trackDao.observeAllByTitleDesc(offlineOnly)
-            TrackSortOrder.ARTIST_ASC -> trackDao.observeAllByArtistAsc(offlineOnly)
-            TrackSortOrder.ALBUM_ASC -> trackDao.observeAllByAlbumAsc(offlineOnly)
-            TrackSortOrder.YEAR_DESC -> trackDao.observeAllByYearDesc(offlineOnly)
-            TrackSortOrder.DATE_ADDED_DESC -> trackDao.observeAllByDateAddedDesc(offlineOnly)
-            TrackSortOrder.DURATION_DESC -> trackDao.observeAllByDurationDesc(offlineOnly)
+            TrackSortOrder.TITLE_ASC -> trackDao.observeAllByTitleAsc(mode)
+            TrackSortOrder.TITLE_DESC -> trackDao.observeAllByTitleDesc(mode)
+            TrackSortOrder.ARTIST_ASC -> trackDao.observeAllByArtistAsc(mode)
+            TrackSortOrder.ALBUM_ASC -> trackDao.observeAllByAlbumAsc(mode)
+            TrackSortOrder.YEAR_DESC -> trackDao.observeAllByYearDesc(mode)
+            TrackSortOrder.DATE_ADDED_DESC -> trackDao.observeAllByDateAddedDesc(mode)
+            TrackSortOrder.DURATION_DESC -> trackDao.observeAllByDurationDesc(mode)
         }
         return source.map { list -> list.map { it.toDomain() } }
     }
 
     fun albums(
         sort: AlbumSortOrder = AlbumSortOrder.TITLE_ASC,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Album>> {
+        val mode = sourceMode.name
         val source = when (sort) {
-            AlbumSortOrder.TITLE_ASC -> albumDao.observeAllByTitleAsc(offlineOnly)
-            AlbumSortOrder.ARTIST_ASC -> albumDao.observeAllByArtistAsc(offlineOnly)
-            AlbumSortOrder.YEAR_DESC -> albumDao.observeAllByYearDesc(offlineOnly)
-            AlbumSortOrder.DATE_ADDED_DESC -> albumDao.observeAllByDateAddedDesc(offlineOnly)
-            AlbumSortOrder.TRACK_COUNT_DESC -> albumDao.observeAllByTrackCountDesc(offlineOnly)
+            AlbumSortOrder.TITLE_ASC -> albumDao.observeAllByTitleAsc(mode)
+            AlbumSortOrder.ARTIST_ASC -> albumDao.observeAllByArtistAsc(mode)
+            AlbumSortOrder.YEAR_DESC -> albumDao.observeAllByYearDesc(mode)
+            AlbumSortOrder.DATE_ADDED_DESC -> albumDao.observeAllByDateAddedDesc(mode)
+            AlbumSortOrder.TRACK_COUNT_DESC -> albumDao.observeAllByTrackCountDesc(mode)
         }
         return source.map { list -> list.map { it.toDomain() } }
     }
 
     fun artists(
         sort: ArtistSortOrder = ArtistSortOrder.NAME_ASC,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Artist>> {
+        val mode = sourceMode.name
         val source = when (sort) {
-            ArtistSortOrder.NAME_ASC -> artistDao.observeAllByNameAsc(offlineOnly)
-            ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAllByAlbumCountDesc(offlineOnly)
-            ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAllByTrackCountDesc(offlineOnly)
+            ArtistSortOrder.NAME_ASC -> artistDao.observeAllByNameAsc(mode)
+            ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAllByAlbumCountDesc(mode)
+            ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAllByTrackCountDesc(mode)
+        }
+        return source.map { list -> list.map { it.toDomain() } }
+    }
+
+    fun albumArtists(
+        sort: ArtistSortOrder = ArtistSortOrder.NAME_ASC,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
+    ): Flow<List<Artist>> {
+        val mode = sourceMode.name
+        val source = when (sort) {
+            ArtistSortOrder.NAME_ASC -> artistDao.observeAlbumArtistsByNameAsc(mode)
+            ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAlbumArtistsByAlbumCountDesc(mode)
+            ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAlbumArtistsByTrackCountDesc(mode)
         }
         return source.map { list -> list.map { it.toDomain() } }
     }
@@ -92,37 +109,38 @@ class LibraryRepository @Inject constructor(
 
     fun albumTracks(
         albumId: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Track>> =
-        trackDao.observeByAlbum(albumId, offlineOnly).map { list -> list.map { it.toDomain() } }
+        trackDao.observeByAlbum(albumId, sourceMode.name).map { list -> list.map { it.toDomain() } }
 
     fun artistAlbums(
         artistId: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Album>> =
-        albumDao.observeByArtist(artistId, offlineOnly).map { list -> list.map { it.toDomain() } }
+        albumDao.observeByArtist(artistId, sourceMode.name).map { list -> list.map { it.toDomain() } }
 
     fun artistTracks(
         artistId: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Track>> =
-        trackDao.observeByArtist(artistId, offlineOnly).map { list -> list.map { it.toDomain() } }
+        trackDao.observeByArtist(artistId, sourceMode.name).map { list -> list.map { it.toDomain() } }
 
-    fun favoriteTracks(offlineOnly: Boolean = false): Flow<List<Track>> =
-        trackDao.observeFavorites(offlineOnly).map { list -> list.map { it.toDomain() } }
+    fun favoriteTracks(sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH): Flow<List<Track>> =
+        trackDao.observeFavorites(sourceMode.name).map { list -> list.map { it.toDomain() } }
 
     fun search(
         query: String,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<SearchResults> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             return flowOf(SearchResults())
         }
+        val mode = sourceMode.name
         return combine(
-            trackDao.search(trimmed, offlineOnly).map { list -> list.map { it.toDomain() } },
-            albumDao.search(trimmed, offlineOnly).map { list -> list.map { it.toDomain() } },
-            artistDao.search(trimmed, offlineOnly).map { list -> list.map { it.toDomain() } },
+            trackDao.search(trimmed, mode).map { list -> list.map { it.toDomain() } },
+            albumDao.search(trimmed, mode).map { list -> list.map { it.toDomain() } },
+            artistDao.search(trimmed, mode).map { list -> list.map { it.toDomain() } },
             playlistDao.searchPlaylistsWithCounts(trimmed).map { list -> list.map { it.toDomain() } },
         ) { tracks, albums, artists, playlists ->
             SearchResults(
@@ -136,28 +154,31 @@ class LibraryRepository @Inject constructor(
 
     fun recentlyAddedTracks(
         limit: Int = 20,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Track>> =
-        trackDao.observeRecentlyAdded(limit, offlineOnly).map { list -> list.map { it.toDomain() } }
+        trackDao.observeRecentlyAdded(limit, sourceMode.name).map { list -> list.map { it.toDomain() } }
 
     fun recentlyAddedAlbums(
         limit: Int = 12,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Album>> =
-        albumDao.observeRecentlyAdded(limit, offlineOnly).map { list -> list.map { it.toDomain() } }
+        albumDao.observeRecentlyAdded(limit, sourceMode.name).map { list -> list.map { it.toDomain() } }
 
-    fun libraryStats(offlineOnly: Boolean = false): Flow<LibraryStats> = combine(
-        trackDao.observeTrackCount(offlineOnly),
-        albumDao.observeAlbumCount(offlineOnly),
-        artistDao.observeArtistCount(offlineOnly),
-        trackDao.observeTotalDurationMs(offlineOnly),
-    ) { trackCount, albumCount, artistCount, totalDurationMs ->
-        LibraryStats(
-            trackCount = trackCount,
-            albumCount = albumCount,
-            artistCount = artistCount,
-            totalDurationMs = totalDurationMs,
-        )
+    fun libraryStats(sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH): Flow<LibraryStats> {
+        val mode = sourceMode.name
+        return combine(
+            trackDao.observeTrackCount(mode),
+            albumDao.observeAlbumCount(mode),
+            artistDao.observeArtistCount(mode),
+            trackDao.observeTotalDurationMs(mode),
+        ) { trackCount, albumCount, artistCount, totalDurationMs ->
+            LibraryStats(
+                trackCount = trackCount,
+                albumCount = albumCount,
+                artistCount = artistCount,
+                totalDurationMs = totalDurationMs,
+            )
+        }
     }
 
     suspend fun toggleFavorite(trackId: Long) {

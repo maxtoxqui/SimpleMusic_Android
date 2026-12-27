@@ -8,6 +8,7 @@ import com.simpleopen.music.data.local.db.entity.PlaylistEntity
 import com.simpleopen.music.data.local.playlist.M3uPlaylistCodec
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.data.worker.PlaylistSyncWorker
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.PlaylistSyncWarning
 import com.simpleopen.music.domain.model.SubsonicServer
@@ -44,9 +45,9 @@ class PlaylistRepository @Inject constructor(
 
     fun observePlaylistTracks(
         playlistId: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Track>> =
-        playlistDao.observePlaylistTracks(playlistId, offlineOnly)
+        playlistDao.observePlaylistTracks(playlistId, sourceMode.name)
             .map { list -> list.map { it.toDomain() } }
 
     suspend fun createPlaylist(
@@ -114,10 +115,10 @@ class PlaylistRepository @Inject constructor(
     suspend fun removeTrackFromPlaylist(
         playlistId: Long,
         position: Int,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ) {
-        val targetPosition = if (offlineOnly) {
-            resolveOfflineVisiblePosition(playlistId, position) ?: return
+        val targetPosition = if (sourceMode != LibrarySourceMode.BOTH) {
+            resolveVisiblePosition(playlistId, position, sourceMode) ?: return
         } else {
             position
         }
@@ -129,18 +130,18 @@ class PlaylistRepository @Inject constructor(
         playlistId: Long,
         from: Int,
         to: Int,
-        offlineOnly: Boolean = false,
+        sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ) {
         val entries = playlistDao.getPlaylistTrackEntries(playlistId)
         val actualFrom: Int
         val actualTo: Int
-        if (offlineOnly) {
-            val offlineEntryIndices = resolveOfflineEntryIndices(entries)
-            if (from !in offlineEntryIndices.indices || to !in offlineEntryIndices.indices || from == to) {
+        if (sourceMode != LibrarySourceMode.BOTH) {
+            val visibleEntryIndices = resolveVisibleEntryIndices(entries, sourceMode)
+            if (from !in visibleEntryIndices.indices || to !in visibleEntryIndices.indices || from == to) {
                 return
             }
-            actualFrom = offlineEntryIndices[from]
-            actualTo = offlineEntryIndices[to]
+            actualFrom = visibleEntryIndices[from]
+            actualTo = visibleEntryIndices[to]
         } else {
             if (from !in entries.indices || to !in entries.indices || from == to) return
             actualFrom = from
@@ -154,16 +155,21 @@ class PlaylistRepository @Inject constructor(
         enqueueSyncIfNeeded(playlistId)
     }
 
-    private suspend fun resolveOfflineVisiblePosition(playlistId: Long, visibleIndex: Int): Int? {
+    private suspend fun resolveVisiblePosition(
+        playlistId: Long,
+        visibleIndex: Int,
+        sourceMode: LibrarySourceMode,
+    ): Int? {
         if (visibleIndex < 0) return null
         val entries = playlistDao.getPlaylistTrackEntries(playlistId)
-        val offlineIndices = resolveOfflineEntryIndices(entries)
-        val entryIndex = offlineIndices.getOrNull(visibleIndex) ?: return null
+        val visibleIndices = resolveVisibleEntryIndices(entries, sourceMode)
+        val entryIndex = visibleIndices.getOrNull(visibleIndex) ?: return null
         return entries[entryIndex].position
     }
 
-    private suspend fun resolveOfflineEntryIndices(
+    private suspend fun resolveVisibleEntryIndices(
         entries: List<com.simpleopen.music.data.local.db.entity.PlaylistTrackEntity>,
+        sourceMode: LibrarySourceMode,
     ): List<Int> {
         if (entries.isEmpty()) return emptyList()
         val tracksById = entries.map { it.trackId }
@@ -172,8 +178,12 @@ class PlaylistRepository @Inject constructor(
             .flatMap { chunk -> trackDao.getByIds(chunk) }
             .associateBy { it.id }
         return entries.indices.filter { idx ->
-            val track = tracksById[entries[idx].trackId]
-            track != null && !track.localUri.isNullOrBlank()
+            val track = tracksById[entries[idx].trackId] ?: return@filter false
+            when (sourceMode) {
+                LibrarySourceMode.BOTH -> true
+                LibrarySourceMode.OFFLINE -> !track.localUri.isNullOrBlank()
+                LibrarySourceMode.ONLINE -> !track.subsonicSongId.isNullOrBlank()
+            }
         }
     }
 
@@ -206,7 +216,7 @@ class PlaylistRepository @Inject constructor(
             ?: serverRepository.getActiveServers().firstOrNull()?.id
             ?: return Result.failure(IllegalStateException("No Subsonic server available"))
 
-        val tracks = playlistDao.getPlaylistTracks(playlistId, offlineOnly = false)
+        val tracks = playlistDao.getPlaylistTracks(playlistId, sourceMode = LibrarySourceMode.BOTH.name)
             .map { it.toDomain() }
         val plan = PlaylistSyncPlanner.plan(
             tracks = tracks,
@@ -282,7 +292,7 @@ class PlaylistRepository @Inject constructor(
                 continue
             }
 
-            val localTracks = playlistDao.getPlaylistTracks(local.id, offlineOnly = false)
+            val localTracks = playlistDao.getPlaylistTracks(local.id, sourceMode = LibrarySourceMode.BOTH.name)
                 .map { it.toDomain() }
             val plan = PlaylistSyncPlanner.plan(
                 tracks = localTracks,
@@ -445,7 +455,7 @@ class PlaylistRepository @Inject constructor(
             runCatching {
                 val playlist = playlistDao.getById(playlistId)
                     ?: throw IllegalArgumentException("Playlist $playlistId not found")
-                val tracks = playlistDao.getPlaylistTracks(playlistId, offlineOnly = false)
+                val tracks = playlistDao.getPlaylistTracks(playlistId, sourceMode = LibrarySourceMode.BOTH.name)
                     .map { it.toDomain() }
                 val m3uContent = M3uPlaylistCodec.export(playlist.name, tracks)
 

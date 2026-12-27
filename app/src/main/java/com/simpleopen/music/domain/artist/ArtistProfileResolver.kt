@@ -1,9 +1,11 @@
 package com.simpleopen.music.domain.artist
 
+import com.simpleopen.music.data.cache.MetadataCacheManager
 import com.simpleopen.music.data.local.db.dao.ArtistProfileCacheDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.entity.ArtistProfileCacheEntity
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.network.NetworkStateProvider
 import com.simpleopen.music.data.remote.metadata.LastFmApiClient
 import com.simpleopen.music.data.remote.metadata.ListenBrainzApiClient
 import com.simpleopen.music.data.remote.metadata.MusicBrainzApiClient
@@ -15,6 +17,7 @@ import com.simpleopen.music.domain.model.Artist
 import com.simpleopen.music.domain.model.ArtistBioSource
 import com.simpleopen.music.domain.model.ArtistProfileData
 import com.simpleopen.music.domain.model.CommunityTopTrack
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.SimilarArtistInfo
 import com.simpleopen.music.domain.model.Track
 import kotlinx.coroutines.CancellationException
@@ -23,11 +26,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Resolves hybrid Artist Profile data with a 7-day positive / 24-hour negative Room cache and Offline-Only guard:
+ * Resolves hybrid Artist Profile data with a configurable Room cache (default 7-day positive / 24-hour negative)
+ * and Metadata Network Policy guard (`ALWAYS` / `WIFI_ONLY` / `NEVER`):
  * - Bio priority: Wikipedia (via MusicBrainz/Wikidata or direct probe) > Subsonic `getArtistInfo2` > Last.fm (optional key)
  * - Community top songs priority: ListenBrainz > Subsonic `getTopSongs` > Last.fm (optional key)
  * - Similar artists: Subsonic `getArtistInfo2` + Last.fm (optional key fallback)
@@ -43,6 +48,8 @@ class ArtistProfileResolver internal constructor(
     private val lastFmApiClient: LastFmApiClient,
     private val credentialVault: CredentialVault,
     private val preferencesRepository: PreferencesRepository,
+    private val networkStateProvider: NetworkStateProvider,
+    private val metadataCacheManager: MetadataCacheManager?,
     private val json: Json,
     private val ioDispatcher: CoroutineDispatcher,
     private val clockMs: () -> Long,
@@ -58,6 +65,8 @@ class ArtistProfileResolver internal constructor(
         lastFmApiClient: LastFmApiClient,
         credentialVault: CredentialVault,
         preferencesRepository: PreferencesRepository,
+        networkStateProvider: NetworkStateProvider,
+        metadataCacheManager: MetadataCacheManager,
         json: Json,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ) : this(
@@ -70,6 +79,8 @@ class ArtistProfileResolver internal constructor(
         lastFmApiClient = lastFmApiClient,
         credentialVault = credentialVault,
         preferencesRepository = preferencesRepository,
+        networkStateProvider = networkStateProvider,
+        metadataCacheManager = metadataCacheManager,
         json = json,
         ioDispatcher = ioDispatcher,
         clockMs = System::currentTimeMillis,
@@ -80,27 +91,46 @@ class ArtistProfileResolver internal constructor(
         artistTracks: List<Track>,
         forceRefresh: Boolean = false,
     ): ArtistProfileData = withContext(ioDispatcher) {
+        val normalizedTargetArtist = FuzzyTrackMatcher.normalizeArtistName(artist.name)
         val cachedEntity = artistProfileCacheDao.getByArtistId(artist.id)
+            ?: normalizedTargetArtist.takeIf { it.isNotEmpty() }?.let {
+                artistProfileCacheDao.getByNormalizedArtistName(it)
+            }
+        val prefs = preferencesRepository.getCurrentPreferences()
         val now = clockMs()
+
         if (!forceRefresh && cachedEntity != null) {
             val ageMs = (now - cachedEntity.fetchedAtEpochMs).coerceAtLeast(0L)
-            val ttlMs = if (cachedEntity.hasContent()) CACHE_TTL_MS else NEGATIVE_CACHE_TTL_MS
-            if (ageMs < ttlMs) {
-                return@withContext cachedEntity.toProfileData(fromCache = true, offlineBlocked = false)
+            val isManual = prefs.metadataRefreshInterval == MetadataRefreshInterval.MANUAL
+            val positiveTtlMs = prefs.metadataRefreshInterval.days?.let {
+                TimeUnit.DAYS.toMillis(it.toLong())
+            } ?: CACHE_TTL_MS
+            val isFresh = when {
+                cachedEntity.hasContent() && isManual -> true
+                cachedEntity.hasContent() -> ageMs < positiveTtlMs
+                else -> ageMs < NEGATIVE_CACHE_TTL_MS
+            }
+            if (isFresh) {
+                return@withContext cachedEntity.toProfileData(
+                    resolvedArtistId = artist.id,
+                    fromCache = true,
+                    offlineBlocked = false,
+                )
             }
         }
 
-        val prefs = preferencesRepository.getCurrentPreferences()
-        if (prefs.offlineOnlyMode) {
-            return@withContext cachedEntity?.toProfileData(fromCache = true, offlineBlocked = true)
-                ?: ArtistProfileData(
-                    artistId = artist.id,
-                    offlineBlocked = true,
-                )
+        if (!networkStateProvider.canFetchMetadata(prefs.metadataNetworkPolicy)) {
+            return@withContext cachedEntity?.toProfileData(
+                resolvedArtistId = artist.id,
+                fromCache = true,
+                offlineBlocked = true,
+            ) ?: ArtistProfileData(
+                artistId = artist.id,
+                offlineBlocked = true,
+            )
         }
 
         val preferredLang = prefs.languageTag.ifBlank { Locale.getDefault().language }
-        val normalizedTargetArtist = FuzzyTrackMatcher.normalizeArtistName(artist.name)
         var anySourceSucceeded = false
         var anySourceFailed = false
 
@@ -345,7 +375,11 @@ class ArtistProfileResolver internal constructor(
             .filter { FuzzyTrackMatcher.normalizeArtistName(it.name) != normalizedTargetArtist }
             .take(MAX_SIMILAR_ARTISTS)
 
-        val cachedProfile = cachedEntity?.toProfileData(fromCache = true, offlineBlocked = false)
+        val cachedProfile = cachedEntity?.toProfileData(
+            resolvedArtistId = artist.id,
+            fromCache = true,
+            offlineBlocked = false,
+        )
         var fellBackToStaleCache = false
 
         val finalBio: String?
@@ -411,7 +445,41 @@ class ArtistProfileResolver internal constructor(
         // Persist fresh results when no cached section had to be preserved due to transient upstream failure.
         val shouldPersist = !fellBackToStaleCache && (hasAnyFreshContent || (anySourceSucceeded && !anySourceFailed))
         if (shouldPersist) {
-            artistProfileCacheDao.upsert(
+            if (!hasAnyFreshContent && cachedEntity?.hasContent() == true) {
+                // Keep existing rich cache when remote returned empty; only refresh timestamp / artistId.
+                if (cachedEntity.artistId != artist.id) {
+                    artistProfileCacheDao.deleteByArtistId(cachedEntity.artistId)
+                }
+                artistProfileCacheDao.upsert(
+                    cachedEntity.copy(
+                        artistId = artist.id,
+                        normalizedArtistName = normalizedTargetArtist,
+                        fetchedAtEpochMs = now,
+                    ),
+                )
+                return@withContext cachedEntity.toProfileData(
+                    resolvedArtistId = artist.id,
+                    fromCache = true,
+                    offlineBlocked = false,
+                )
+            }
+            val tracksJson = json.encodeToString(resolved.communityTracks)
+            val similarJson = json.encodeToString(resolved.similarArtists)
+            val contentChanged = cachedEntity == null ||
+                cachedEntity.artistId != artist.id ||
+                cachedEntity.musicBrainzId != resolved.musicBrainzId ||
+                cachedEntity.biography != resolved.biography ||
+                cachedEntity.bioSource != resolved.bioSource.name ||
+                cachedEntity.bioUrl != resolved.bioUrl ||
+                cachedEntity.heroImageUrl != resolved.heroImageUrl ||
+                cachedEntity.countryOrArea != resolved.countryOrArea ||
+                cachedEntity.activeYears != resolved.activeYears ||
+                cachedEntity.communityTracksJson != tracksJson ||
+                cachedEntity.similarArtistsJson != similarJson
+
+            val entityToPersist = if (!contentChanged) {
+                cachedEntity.copy(fetchedAtEpochMs = now)
+            } else {
                 ArtistProfileCacheEntity(
                     artistId = artist.id,
                     normalizedArtistName = normalizedTargetArtist,
@@ -422,11 +490,18 @@ class ArtistProfileResolver internal constructor(
                     heroImageUrl = resolved.heroImageUrl,
                     countryOrArea = resolved.countryOrArea,
                     activeYears = resolved.activeYears,
-                    communityTracksJson = json.encodeToString(resolved.communityTracks),
-                    similarArtistsJson = json.encodeToString(resolved.similarArtists),
+                    communityTracksJson = tracksJson,
+                    similarArtistsJson = similarJson,
                     fetchedAtEpochMs = now,
-                ),
-            )
+                )
+            }
+            if (cachedEntity != null && cachedEntity.artistId != artist.id) {
+                artistProfileCacheDao.deleteByArtistId(cachedEntity.artistId)
+            }
+            artistProfileCacheDao.upsert(entityToPersist)
+            if (contentChanged) {
+                metadataCacheManager?.enforceLimitIfNeeded()
+            }
             return@withContext resolved
         }
 
@@ -441,6 +516,7 @@ class ArtistProfileResolver internal constructor(
     }
 
     private fun ArtistProfileCacheEntity.toProfileData(
+        resolvedArtistId: Long = artistId,
         fromCache: Boolean,
         offlineBlocked: Boolean,
     ): ArtistProfileData {
@@ -454,7 +530,7 @@ class ArtistProfileResolver internal constructor(
             ?.let { runCatching { ArtistBioSource.valueOf(it) }.getOrNull() }
             ?: ArtistBioSource.NONE
         return ArtistProfileData(
-            artistId = artistId,
+            artistId = resolvedArtistId,
             musicBrainzId = musicBrainzId,
             biography = biography,
             bioSource = parsedSource,
