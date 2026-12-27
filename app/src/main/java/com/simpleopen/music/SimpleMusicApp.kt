@@ -43,6 +43,7 @@ class SimpleMusicApp : Application(), Configuration.Provider, SingletonImageLoad
     lateinit var okHttpClient: OkHttpClient
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefsLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
     private val metadataPolicyRef = AtomicReference(MetadataNetworkPolicy.WIFI_ONLY)
     private val metadataCacheLimitMbRef = AtomicInteger(AppPreferences.DEFAULT_METADATA_CACHE_LIMIT_MB)
 
@@ -56,6 +57,7 @@ class SimpleMusicApp : Application(), Configuration.Provider, SingletonImageLoad
                     .collect { (policy, limitMb) ->
                         metadataPolicyRef.set(policy)
                         metadataCacheLimitMbRef.set(limitMb)
+                        prefsLoaded.set(true)
                     }
             }
         }
@@ -67,6 +69,17 @@ class SimpleMusicApp : Application(), Configuration.Provider, SingletonImageLoad
             .build()
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        if (::preferencesRepository.isInitialized && !prefsLoaded.get()) {
+            runCatching {
+                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                    val initial = preferencesRepository.getCurrentPreferences()
+                    metadataPolicyRef.set(initial.metadataNetworkPolicy)
+                    metadataCacheLimitMbRef.set(initial.metadataCacheLimitMb)
+                    prefsLoaded.set(true)
+                }
+            }
+        }
+
         val builder = ImageLoader.Builder(context)
 
         if (::okHttpClient.isInitialized && ::networkStateMonitor.isInitialized) {

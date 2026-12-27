@@ -94,18 +94,23 @@ class StreamCacheManager @Inject constructor(
     }
 
     /**
-     * Updates the maximum LRU cache capacity in MiB (e.g., 512, 1024, 2048). Recreates the
-     * [SimpleCache] instance with the updated [LeastRecentlyUsedCacheEvictor] if already active.
+     * Updates the maximum LRU cache capacity in MiB (e.g., 512, 1024, 2048).
+     * Never releases an active [SimpleCache] while ExoPlayer may hold open [CacheDataSource]s;
+     * trims cached entries safely if currently above the new cap, and applies the new evictor
+     * limit whenever the cache is next created.
      */
     fun updateCacheLimitMb(limitMb: Int) = synchronized(cacheLock) {
         val clampedMb = limitMb.coerceAtLeast(MIN_CACHE_LIMIT_MB)
         if (clampedMb == currentLimitMb) return@synchronized
         currentLimitMb = clampedMb
-        val existing = simpleCache
-        if (existing != null) {
-            runCatching { existing.release() }
-            simpleCache = null
-            simpleCache = createCacheLocked(clampedMb)
+        val existing = simpleCache ?: return@synchronized
+        val maxBytes = clampedMb.toLong() * BYTES_PER_MIB
+        if (existing.cacheSpace > maxBytes) {
+            val keys = runCatching { existing.keys.toList() }.getOrDefault(emptyList())
+            for (key in keys) {
+                if (existing.cacheSpace <= maxBytes) break
+                runCatching { existing.removeResource(key) }
+            }
         }
     }
 

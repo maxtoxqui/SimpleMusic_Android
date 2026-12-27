@@ -205,11 +205,7 @@ fun SettingsScreen(
     }
 
     val activeLanguage = remember(prefs.languageTag) {
-        if (prefs.languageTag.isNotBlank()) {
-            AppLanguage.fromLanguageTag(prefs.languageTag)
-        } else {
-            LocaleManager.getCurrentLanguage()
-        }
+        LocaleManager.getCurrentLanguage()
     }
 
     Scaffold(
@@ -627,6 +623,10 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
 
                     // Crossfade slider (0..12s, preserving gapless album playback)
+                    var crossfadeSliderValue by remember(prefs.crossfadeSeconds) {
+                        mutableStateOf(prefs.crossfadeSeconds.toFloat())
+                    }
+                    val displayedCrossfadeSec = crossfadeSliderValue.roundToInt()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -638,10 +638,10 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = if (prefs.crossfadeSeconds == 0) {
+                            text = if (displayedCrossfadeSec == 0) {
                                 stringResource(R.string.settings_crossfade_off)
                             } else {
-                                stringResource(R.string.settings_crossfade_seconds, prefs.crossfadeSeconds)
+                                stringResource(R.string.settings_crossfade_seconds, displayedCrossfadeSec)
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
@@ -654,8 +654,14 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Slider(
-                        value = prefs.crossfadeSeconds.toFloat(),
-                        onValueChange = { viewModel.setCrossfadeSeconds(it.roundToInt()) },
+                        value = crossfadeSliderValue,
+                        onValueChange = { crossfadeSliderValue = it },
+                        onValueChangeFinished = {
+                            val target = crossfadeSliderValue.roundToInt()
+                            if (target != prefs.crossfadeSeconds) {
+                                viewModel.setCrossfadeSeconds(target)
+                            }
+                        },
                         valueRange = 0f..AppPreferences.MAX_CROSSFADE_SECONDS.toFloat(),
                         steps = AppPreferences.MAX_CROSSFADE_SECONDS - 1,
                         modifier = Modifier.fillMaxWidth(),

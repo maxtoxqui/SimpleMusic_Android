@@ -34,6 +34,9 @@ class PlayTracker(
     private var isPlaying: Boolean = false
     private var lastTickMs: Long? = null
 
+    val hasActiveSession: Boolean
+        get() = activeTrackId != null
+
     fun onTrackChanged(
         trackId: Long?,
         durationMs: Long,

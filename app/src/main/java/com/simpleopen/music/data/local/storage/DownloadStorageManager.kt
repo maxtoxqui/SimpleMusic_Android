@@ -306,11 +306,9 @@ class DownloadStorageManager @Inject constructor(
             loader.memoryCache?.clear()
             loader.diskCache?.clear()
         }
-        for (dirName in ARTWORK_CACHE_DIRS) {
-            val dir = File(context.cacheDir, dirName)
-            if (dir.exists()) {
-                runCatching { dir.deleteRecursively() }
-            }
+        val legacyDir = File(context.cacheDir, "coil_cache")
+        if (legacyDir.exists()) {
+            runCatching { legacyDir.deleteRecursively() }
         }
     }
 

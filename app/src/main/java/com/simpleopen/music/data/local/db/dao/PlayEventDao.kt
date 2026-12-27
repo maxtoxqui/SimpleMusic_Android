@@ -54,15 +54,24 @@ interface PlayEventDao {
     @Query(
         """
         SELECT
-            COUNT(id) AS playCount,
-            COALESCE(SUM(durationPlayedMs), 0) AS totalDurationMs,
-            COUNT(DISTINCT trackId) AS uniqueTracks,
-            COUNT(DISTINCT artistId) AS uniqueArtists
+            COUNT(play_events.id) AS playCount,
+            COALESCE(SUM(play_events.durationPlayedMs), 0) AS totalDurationMs,
+            COUNT(DISTINCT play_events.trackId) AS uniqueTracks,
+            COUNT(DISTINCT play_events.artistId) AS uniqueArtists
         FROM play_events
-        WHERE playedAtEpochMs >= :sinceEpochMs
+        INNER JOIN tracks ON tracks.id = play_events.trackId
+        WHERE play_events.playedAtEpochMs >= :sinceEpochMs
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         """,
     )
-    fun observeListeningTotals(sinceEpochMs: Long): Flow<ListeningTotalsRow>
+    fun observeListeningTotals(
+        sinceEpochMs: Long,
+        sourceMode: String = "BOTH",
+    ): Flow<ListeningTotalsRow>
 
     @Query(
         """

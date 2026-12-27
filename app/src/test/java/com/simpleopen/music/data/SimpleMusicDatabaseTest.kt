@@ -580,11 +580,21 @@ class SimpleMusicDatabaseTest {
         playDao.insert(PlayEventEntity(trackId = 501L, artistId = 1L, albumId = 10L, playedAtEpochMs = 3_000L, durationPlayedMs = 90_000L))
         playDao.insert(PlayEventEntity(trackId = 502L, artistId = 2L, albumId = 20L, playedAtEpochMs = 4_000L, durationPlayedMs = 60_000L))
 
-        val totals = playDao.observeListeningTotals(0L).first()
+        val totals = playDao.observeListeningTotals(0L, sourceMode = "BOTH").first()
         assertEquals(3, totals.playCount)
         assertEquals(270_000L, totals.totalDurationMs)
         assertEquals(2, totals.uniqueTracks)
         assertEquals(2, totals.uniqueArtists)
+
+        val offlineTotals = playDao.observeListeningTotals(0L, sourceMode = "OFFLINE").first()
+        assertEquals(2, offlineTotals.playCount)
+        assertEquals(210_000L, offlineTotals.totalDurationMs)
+        assertEquals(1, offlineTotals.uniqueTracks)
+
+        val onlineTotals = playDao.observeListeningTotals(0L, sourceMode = "ONLINE").first()
+        assertEquals(1, onlineTotals.playCount)
+        assertEquals(60_000L, onlineTotals.totalDurationMs)
+        assertEquals(1, onlineTotals.uniqueTracks)
 
         assertEquals(listOf(501L, 502L), playDao.observeTopTracks(0L, sourceMode = "BOTH").first().map { it.track.id })
         assertEquals(listOf(501L), playDao.observeTopTracks(0L, sourceMode = "OFFLINE").first().map { it.track.id })

@@ -53,11 +53,26 @@ class LocalLibraryScanner @Inject constructor(
                 val prefs = preferencesRepository.getCurrentPreferences()
                 _scanProgress.value = ScanState.Scanning(scannedCount = 0, totalCount = 0)
 
-                val existingLocalTracks = trackDao.getAllLocalTracks()
-                val existingByUri = existingLocalTracks
+                val existingAllTracks = trackDao.getAllTracks()
+                val existingTracksWithLocal = existingAllTracks.filter {
+                    !it.localUri.isNullOrBlank() || !it.localPath.isNullOrBlank()
+                }
+                val existingByUri = existingTracksWithLocal
                     .mapNotNull { track -> track.localUri?.let { it to track } }
                     .toMap()
-                val existingById = existingLocalTracks.associateBy { it.id }
+                val existingByPath = existingTracksWithLocal
+                    .mapNotNull { track ->
+                        track.localPath?.takeIf { it.isNotBlank() }?.let {
+                            ScannerFilter.normalizePath(it) to track
+                        }
+                    }
+                    .toMap()
+                val existingById = existingTracksWithLocal.associateBy { it.id }
+
+                val downloadedMediaStoreIds = existingTracksWithLocal
+                    .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
+                    .mapNotNull { extractMediaStoreId(it.localUri) }
+                    .toSet()
 
                 val rawCandidates = queryMediaStoreAudio(prefs) + querySafFallbackAudio(prefs)
                 // Deduplicate by normalized path or URI (MediaStore takes priority over SAF fallback)
@@ -78,9 +93,24 @@ class LocalLibraryScanner @Inject constructor(
                         currentFile = candidate.displayName ?: candidate.title,
                     )
 
+                    val normalizedCandidatePath = candidate.localPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(ScannerFilter::normalizePath)
+                    val existing = existingByUri[candidate.localUri]
+                        ?: normalizedCandidatePath?.let { existingByPath[it] }
+                        ?: existingById[candidate.id]
+
+                    // Do not duplicate Subsonic downloads (stored in Music/SimpleMusic/) as separate local-only tracks
+                    val candidateMediaStoreId = extractMediaStoreId(candidate.localUri)
+                    if (existing?.downloadStatus == DownloadStatus.DOWNLOADED ||
+                        (candidateMediaStoreId != null && candidateMediaStoreId in downloadedMediaStoreIds)
+                    ) {
+                        return@forEachIndexed
+                    }
+
                     val enriched = enrichCandidate(
                         candidate = candidate,
-                        existing = existingByUri[candidate.localUri] ?: existingById[candidate.id],
+                        existing = existing,
                     )
                     if (enriched != null) {
                         scannedTracks += enriched
@@ -100,7 +130,9 @@ class LocalLibraryScanner @Inject constructor(
                         }
                         .map { it.id }
                     if (staleMergedIds.isNotEmpty()) {
-                        trackDao.clearLocalFileForTracks(staleMergedIds)
+                        staleMergedIds.chunked(SQLITE_IN_CHUNK_SIZE).forEach { chunk ->
+                            trackDao.clearLocalFileForTracks(chunk)
+                        }
                     }
 
                     trackDao.deleteAllLocalTracks()
@@ -812,6 +844,15 @@ class LocalLibraryScanner @Inject constructor(
         private fun cleanArtistOrAlbum(value: String?): String? {
             val cleaned = cleanString(value) ?: return null
             return cleaned.takeUnless { it.equals("<unknown>", ignoreCase = true) }
+        }
+
+        private const val SQLITE_IN_CHUNK_SIZE = 450
+
+        internal fun extractMediaStoreId(uriString: String?): Long? {
+            if (uriString.isNullOrBlank()) return null
+            if (!uriString.startsWith("content://media/", ignoreCase = true)) return null
+            val lastSegment = uriString.substringAfterLast('/').substringBefore('?')
+            return lastSegment.toLongOrNull()
         }
 
         private fun stablePositiveId(key: String): Long {

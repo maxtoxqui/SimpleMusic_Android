@@ -1,6 +1,8 @@
 package com.simpleopen.music.audio
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothProfile
@@ -9,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -20,6 +23,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -125,6 +130,7 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     private var isDucked: Boolean = false
     private var bluetoothReceiverRegistered: Boolean = false
     private var audioDeviceCallbackRegistered: Boolean = false
+    private var widgetBootstrapForegroundActive: Boolean = false
 
     private var crossfadeGain: Float = FULL_VOLUME
     private var pendingIncomingCrossfade: Boolean = false
@@ -214,6 +220,9 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 !exoPlayer.isPlaying &&
                 exoPlayer.playbackState != Player.STATE_ENDED
             ) {
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
                 if (requestAudioFocus()) {
                     exoPlayer.play()
                 }
@@ -250,6 +259,19 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying && !playTracker.hasActiveSession) {
+                val currentItem = exoPlayer.currentMediaItem
+                val trackId = TrackMediaItemMapper.extractTrackId(currentItem)
+                if (trackId != null) {
+                    val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                    playTracker.onTrackChanged(
+                        trackId = trackId,
+                        durationMs = durationMs,
+                        isPlaying = true,
+                        forceNewSession = true,
+                    )
+                }
+            }
             val step = playTracker.onPlayingChanged(isPlaying)
             step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
             step.durationUpdate?.let { scrobbleRepository.onSessionDurationUpdated(it) }
@@ -522,11 +544,18 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        val isWidgetAction = action == ACTION_WIDGET_TOGGLE_PLAY_PAUSE ||
+            action == ACTION_WIDGET_SKIP_NEXT ||
+            action == ACTION_WIDGET_SKIP_PREVIOUS
+        if (isWidgetAction && !exoPlayer.isPlaying) {
+            promoteWidgetBootstrapForeground()
+        }
         val result = super.onStartCommand(intent, flags, startId)
-        when (intent?.action) {
-            ACTION_WIDGET_TOGGLE_PLAY_PAUSE -> handleWidgetTogglePlayPause()
-            ACTION_WIDGET_SKIP_NEXT -> handleWidgetSkip(delta = 1)
-            ACTION_WIDGET_SKIP_PREVIOUS -> handleWidgetSkip(delta = -1)
+        when (action) {
+            ACTION_WIDGET_TOGGLE_PLAY_PAUSE -> handleWidgetTogglePlayPause(startId)
+            ACTION_WIDGET_SKIP_NEXT -> handleWidgetSkip(delta = 1, startId = startId)
+            ACTION_WIDGET_SKIP_PREVIOUS -> handleWidgetSkip(delta = -1, startId = startId)
         }
         return result
     }
@@ -568,22 +597,84 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private fun handleWidgetTogglePlayPause() {
+    private fun promoteWidgetBootstrapForeground() {
+        runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (manager != null && manager.getNotificationChannel(WIDGET_CHANNEL_ID) == null) {
+                val channel = NotificationChannel(
+                    WIDGET_CHANNEL_ID,
+                    getString(com.simpleopen.music.R.string.notification_channel_playback_name),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = getString(
+                        com.simpleopen.music.R.string.notification_channel_playback_description,
+                    )
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(channel)
+            }
+            val notification = NotificationCompat.Builder(this, WIDGET_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(getString(com.simpleopen.music.R.string.app_name))
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, WIDGET_BOOTSTRAP_NOTIFICATION_ID, notification, fgType)
+            widgetBootstrapForegroundActive = true
+        }
+    }
+
+    private fun clearWidgetBootstrapForeground(stopIfIdle: Boolean, startId: Int? = null) {
+        if (!widgetBootstrapForegroundActive) return
+        widgetBootstrapForegroundActive = false
+        if (stopIfIdle && !exoPlayer.playWhenReady) {
+            runCatching {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            }
+            if (startId != null) {
+                stopSelf(startId)
+            }
+        } else {
+            runCatching {
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.cancel(WIDGET_BOOTSTRAP_NOTIFICATION_ID)
+            }
+        }
+    }
+
+    private fun handleWidgetTogglePlayPause(startId: Int) {
         if (exoPlayer.isPlaying) {
             exoPlayer.pause()
             return
         }
         if (exoPlayer.mediaItemCount > 0) {
+            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                exoPlayer.seekTo(0L)
+            }
+            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                exoPlayer.prepare()
+            }
             if (requestAudioFocus()) {
                 exoPlayer.play()
+                clearWidgetBootstrapForeground(stopIfIdle = false)
+            } else {
+                clearWidgetBootstrapForeground(stopIfIdle = true, startId = startId)
             }
             return
         }
-        restorePersistedQueueAndPlay(indexDelta = 0)
+        restorePersistedQueueAndPlay(indexDelta = 0, startId = startId)
     }
 
-    private fun handleWidgetSkip(delta: Int) {
+    private fun handleWidgetSkip(delta: Int, startId: Int) {
         if (exoPlayer.mediaItemCount > 0) {
+            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                exoPlayer.prepare()
+            }
             if (delta > 0) {
                 if (exoPlayer.hasNextMediaItem()) {
                     exoPlayer.seekToNextMediaItem()
@@ -595,19 +686,28 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                     exoPlayer.seekTo(0L)
                 }
             }
+            pushWidgetUpdate()
+            clearWidgetBootstrapForeground(stopIfIdle = !exoPlayer.playWhenReady, startId = startId)
             return
         }
-        restorePersistedQueueAndPlay(indexDelta = delta)
+        restorePersistedQueueAndPlay(indexDelta = delta, startId = startId)
     }
 
-    private fun restorePersistedQueueAndPlay(indexDelta: Int) {
+    private fun restorePersistedQueueAndPlay(indexDelta: Int, startId: Int) {
         serviceScope.launch {
             val restored = withContext(Dispatchers.IO) {
                 runCatching { queueRepository.restoreQueue() }.getOrNull()
-            } ?: return@launch
-            if (restored.tracks.isEmpty()) return@launch
+            }
+            if (restored == null || restored.tracks.isEmpty()) {
+                clearWidgetBootstrapForeground(stopIfIdle = true, startId = startId)
+                return@launch
+            }
             val rawItems = restored.tracks.map(TrackMediaItemMapper::toMediaItem)
             val resolved = withContext(Dispatchers.IO) { resolveMediaItemsOnIo(rawItems) }
+            if (resolved.isEmpty()) {
+                clearWidgetBootstrapForeground(stopIfIdle = true, startId = startId)
+                return@launch
+            }
             val targetIndex = (restored.currentIndex + indexDelta)
                 .coerceIn(0, resolved.lastIndex)
             val startPosMs = if (indexDelta == 0) restored.positionMs else 0L
@@ -615,8 +715,12 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
             exoPlayer.prepare()
             if (requestAudioFocus()) {
                 exoPlayer.play()
+                clearWidgetBootstrapForeground(stopIfIdle = false)
+                pushWidgetUpdate(overrideIsPlaying = true)
+            } else {
+                clearWidgetBootstrapForeground(stopIfIdle = true, startId = startId)
+                pushWidgetUpdate(overrideIsPlaying = false)
             }
-            pushWidgetUpdate(overrideIsPlaying = true)
         }
     }
 
@@ -916,5 +1020,7 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         private const val PLAY_TRACKER_TICK_MS = 1_000L
         private const val CROSSFADE_TICK_MS = 50L
         private const val CROSSFADE_IDLE_MS = 250L
+        private const val WIDGET_CHANNEL_ID = "simple_music_widget_bootstrap"
+        private const val WIDGET_BOOTSTRAP_NOTIFICATION_ID = 1002
     }
 }
