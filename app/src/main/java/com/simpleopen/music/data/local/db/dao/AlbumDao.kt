@@ -12,72 +12,92 @@ interface AlbumDao {
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         ORDER BY title COLLATE NOCASE ASC, id ASC
         """,
     )
-    fun observeAllByTitleAsc(sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeAllByTitleAsc(
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         ORDER BY artistName COLLATE NOCASE ASC, title COLLATE NOCASE ASC
         """,
     )
-    fun observeAllByArtistAsc(sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeAllByArtistAsc(
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         ORDER BY COALESCE(year, 0) DESC, title COLLATE NOCASE ASC
         """,
     )
-    fun observeAllByYearDesc(sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeAllByYearDesc(
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         ORDER BY dateAddedEpochMs DESC, title COLLATE NOCASE ASC
         """,
     )
-    fun observeAllByDateAddedDesc(sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeAllByDateAddedDesc(
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         ORDER BY trackCount DESC, title COLLATE NOCASE ASC
         """,
     )
-    fun observeAllByTrackCountDesc(sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeAllByTrackCountDesc(
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query("SELECT * FROM albums WHERE id = :albumId")
     fun observeById(albumId: Long): Flow<AlbumEntity?>
@@ -86,40 +106,51 @@ interface AlbumDao {
         """
         SELECT * FROM albums
         WHERE artistId = :artistId
-          AND (:sourceMode = 'BOTH' OR EXISTS (
+          AND EXISTS (
               SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                   (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                  OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                  OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                  OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
               )
-          ))
+          )
         ORDER BY COALESCE(year, 0) DESC, title COLLATE NOCASE ASC
         """,
     )
-    fun observeByArtist(artistId: Long, sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeByArtist(
+        artistId: Long,
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         ORDER BY dateAddedEpochMs DESC, id DESC LIMIT :limit
         """,
     )
-    fun observeRecentlyAdded(limit: Int, sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun observeRecentlyAdded(
+        limit: Int,
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT * FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
           AND (
               title LIKE '%' || :query || '%'
               OR artistName LIKE '%' || :query || '%'
@@ -127,20 +158,28 @@ interface AlbumDao {
         ORDER BY title COLLATE NOCASE ASC
         """,
     )
-    fun search(query: String, sourceMode: String = "BOTH"): Flow<List<AlbumEntity>>
+    fun search(
+        query: String,
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<List<AlbumEntity>>
 
     @Query(
         """
         SELECT COUNT(*) FROM albums
-        WHERE (:sourceMode = 'BOTH' OR EXISTS (
+        WHERE EXISTS (
             SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+                OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+                OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
             )
-        ))
+        )
         """,
     )
-    fun observeAlbumCount(sourceMode: String = "BOTH"): Flow<Int>
+    fun observeAlbumCount(
+        sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
+    ): Flow<Int>
 
     @Upsert
     suspend fun upsertAll(albums: List<AlbumEntity>)

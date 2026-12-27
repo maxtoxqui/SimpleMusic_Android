@@ -228,35 +228,35 @@ class SettingsViewModel @Inject constructor(
     fun setMinDurationSeconds(seconds: Int) {
         viewModelScope.launch {
             preferencesRepository.setMinDurationSeconds(seconds)
-            libraryRepository.triggerLocalScan()
+            libraryRepository.triggerLocalScanAsync()
         }
     }
 
     fun addWhitelistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.addWhitelistedFolder(folder)
-            libraryRepository.triggerLocalScan()
+            libraryRepository.triggerLocalScanAsync()
         }
     }
 
     fun removeWhitelistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.removeWhitelistedFolder(folder)
-            libraryRepository.triggerLocalScan()
+            libraryRepository.triggerLocalScanAsync()
         }
     }
 
     fun addBlacklistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.addBlacklistedFolder(folder)
-            libraryRepository.triggerLocalScan()
+            libraryRepository.triggerLocalScanAsync()
         }
     }
 
     fun removeBlacklistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.removeBlacklistedFolder(folder)
-            libraryRepository.triggerLocalScan()
+            libraryRepository.triggerLocalScanAsync()
         }
     }
 
@@ -279,8 +279,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun rescanLibrary() {
-        viewModelScope.launch {
-            libraryRepository.triggerLocalScan()
-        }
+        libraryRepository.triggerLocalScanAsync()
     }
 }

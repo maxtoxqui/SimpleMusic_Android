@@ -36,10 +36,12 @@ class SubsonicApiClient @Inject constructor(
     suspend fun ping(
         server: SubsonicServer,
         plainPasswordOverride: String? = null,
+        timeoutMs: Long? = null,
     ): Result<String> = executeRequest(
         server = server,
         endpoint = "ping",
         plainPasswordOverride = plainPasswordOverride,
+        timeoutMs = timeoutMs,
     ).map { body ->
         val serverType = body.type?.trim()?.takeIf { it.isNotEmpty() }
             ?.replaceFirstChar { it.uppercaseChar() }
@@ -405,6 +407,7 @@ class SubsonicApiClient @Inject constructor(
         endpoint: String,
         extraParams: List<Pair<String, String>> = emptyList(),
         plainPasswordOverride: String? = null,
+        timeoutMs: Long? = null,
     ): Result<SubsonicResponseBody> = withContext(Dispatchers.IO) {
         val password = plainPasswordOverride
             ?: credentialVault.getPassword(server.id)
@@ -423,6 +426,7 @@ class SubsonicApiClient @Inject constructor(
             server = server,
             password = password,
             extraParams = extraParams,
+            timeoutMs = timeoutMs,
         )
         if (firstAttempt.isSuccess) {
             return@withContext firstAttempt
@@ -444,6 +448,7 @@ class SubsonicApiClient @Inject constructor(
                     server = server,
                     password = password,
                     extraParams = extraParams,
+                    timeoutMs = timeoutMs,
                 )
             }
         }
@@ -457,6 +462,7 @@ class SubsonicApiClient @Inject constructor(
         server: SubsonicServer,
         password: String,
         extraParams: List<Pair<String, String>>,
+        timeoutMs: Long? = null,
     ): Result<SubsonicResponseBody> {
         val url = SubsonicAuth.buildEndpointUrl(
             baseUrl = baseUrl,
@@ -471,8 +477,20 @@ class SubsonicApiClient @Inject constructor(
             .get()
             .build()
 
+        val client = if (timeoutMs != null) {
+            okHttpClient.newBuilder()
+                .connectTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .writeTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .callTimeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(false)
+                .build()
+        } else {
+            okHttpClient
+        }
+
         return runCatching {
-            okHttpClient.newCall(request).execute().use { response ->
+            client.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw IOException("HTTP ${response.code} from $endpoint")
