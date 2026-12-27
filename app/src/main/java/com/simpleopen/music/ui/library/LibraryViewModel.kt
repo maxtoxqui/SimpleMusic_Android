@@ -46,6 +46,7 @@ class LibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val downloadRepository: DownloadRepository,
     private val playbackController: PlaybackController,
+    private val serverReachabilityMonitor: com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor,
 ) : ViewModel() {
 
     private val _artistSort = MutableStateFlow(ArtistSortOrder.NAME_ASC)
@@ -150,6 +151,9 @@ class LibraryViewModel @Inject constructor(
     fun setSourceMode(mode: LibrarySourceMode) {
         viewModelScope.launch {
             preferencesRepository.setLibrarySourceMode(mode)
+        }
+        if (mode != LibrarySourceMode.OFFLINE) {
+            serverReachabilityMonitor.refreshReachabilityAsync(force = false)
         }
     }
 

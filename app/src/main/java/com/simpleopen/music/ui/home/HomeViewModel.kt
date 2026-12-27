@@ -63,6 +63,7 @@ class HomeViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val listeningStatsRepository: ListeningStatsRepository,
     private val smartMixRepository: SmartMixRepository,
+    private val serverReachabilityMonitor: com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor,
     playEventDao: PlayEventDao,
     private val preferencesRepository: PreferencesRepository,
     private val playbackController: PlaybackController,
@@ -95,8 +96,15 @@ class HomeViewModel @Inject constructor(
         mixRefreshSeedFlow,
         playEventDao.observePlayEventCount().distinctUntilChanged(),
         trackCountFlow,
-    ) { mode, seed, playCount, trackCount ->
-        MixRequest(sourceMode = mode, seed = seed, playCount = playCount, trackCount = trackCount)
+        serverReachabilityMonitor.reachableServerIds,
+    ) { mode, seed, playCount, trackCount, reachableIds ->
+        MixRequest(
+            sourceMode = mode,
+            seed = seed,
+            playCount = playCount,
+            trackCount = trackCount,
+            reachableServerIds = reachableIds,
+        )
     }.flatMapLatest { req ->
         flow {
             val mixes = try {
@@ -156,6 +164,7 @@ class HomeViewModel @Inject constructor(
         val seed: Long,
         val playCount: Int,
         val trackCount: Int,
+        val reachableServerIds: Set<Long>,
     )
 
     fun refreshMixes() {
@@ -171,6 +180,9 @@ class HomeViewModel @Inject constructor(
     fun setSourceMode(mode: LibrarySourceMode) {
         viewModelScope.launch {
             preferencesRepository.setLibrarySourceMode(mode)
+        }
+        if (mode != LibrarySourceMode.OFFLINE) {
+            serverReachabilityMonitor.refreshReachabilityAsync(force = false)
         }
     }
 

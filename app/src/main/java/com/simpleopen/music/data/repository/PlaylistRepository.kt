@@ -6,6 +6,7 @@ import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.PlaylistEntity
 import com.simpleopen.music.data.local.playlist.M3uPlaylistCodec
+import com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.data.worker.PlaylistSyncWorker
 import com.simpleopen.music.domain.model.LibrarySourceMode
@@ -16,7 +17,10 @@ import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.domain.playlist.PlaylistSyncPlanner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,6 +31,7 @@ import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class PlaylistRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -34,8 +39,14 @@ class PlaylistRepository @Inject constructor(
     private val trackDao: TrackDao,
     private val serverRepository: ServerRepository,
     private val subsonicApiClient: SubsonicApiClient,
+    private val serverReachabilityMonitor: ServerReachabilityMonitor,
 ) {
     private val syncMutex = Mutex()
+
+    private val reachableSqlIdsFlow: Flow<List<Long>> =
+        serverReachabilityMonitor.reachableServerIds
+            .map(ServerReachabilityMonitor::toSqlArg)
+            .distinctUntilChanged()
 
     fun observePlaylists(): Flow<List<Playlist>> =
         playlistDao.observePlaylistsWithCounts().map { list -> list.map { it.toDomain() } }
@@ -46,9 +57,10 @@ class PlaylistRepository @Inject constructor(
     fun observePlaylistTracks(
         playlistId: Long,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
-    ): Flow<List<Track>> =
-        playlistDao.observePlaylistTracks(playlistId, sourceMode.name)
+    ): Flow<List<Track>> = reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+        playlistDao.observePlaylistTracks(playlistId, sourceMode.name, reachableIds)
             .map { list -> list.map { it.toDomain() } }
+    }
 
     suspend fun createPlaylist(
         name: String,
@@ -117,11 +129,7 @@ class PlaylistRepository @Inject constructor(
         position: Int,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ) {
-        val targetPosition = if (sourceMode != LibrarySourceMode.BOTH) {
-            resolveVisiblePosition(playlistId, position, sourceMode) ?: return
-        } else {
-            position
-        }
+        val targetPosition = resolveVisiblePosition(playlistId, position, sourceMode) ?: return
         playlistDao.removeTrackAt(playlistId, targetPosition)
         enqueueSyncIfNeeded(playlistId)
     }
@@ -133,20 +141,12 @@ class PlaylistRepository @Inject constructor(
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ) {
         val entries = playlistDao.getPlaylistTrackEntries(playlistId)
-        val actualFrom: Int
-        val actualTo: Int
-        if (sourceMode != LibrarySourceMode.BOTH) {
-            val visibleEntryIndices = resolveVisibleEntryIndices(entries, sourceMode)
-            if (from !in visibleEntryIndices.indices || to !in visibleEntryIndices.indices || from == to) {
-                return
-            }
-            actualFrom = visibleEntryIndices[from]
-            actualTo = visibleEntryIndices[to]
-        } else {
-            if (from !in entries.indices || to !in entries.indices || from == to) return
-            actualFrom = from
-            actualTo = to
+        val visibleEntryIndices = resolveVisibleEntryIndices(entries, sourceMode)
+        if (from !in visibleEntryIndices.indices || to !in visibleEntryIndices.indices || from == to) {
+            return
         }
+        val actualFrom = visibleEntryIndices[from]
+        val actualTo = visibleEntryIndices[to]
 
         val reorderedTrackIds = entries.map { it.trackId }.toMutableList()
         val moved = reorderedTrackIds.removeAt(actualFrom)
@@ -172,6 +172,7 @@ class PlaylistRepository @Inject constructor(
         sourceMode: LibrarySourceMode,
     ): List<Int> {
         if (entries.isEmpty()) return emptyList()
+        val reachableIds = serverReachabilityMonitor.reachableServerIds.value
         val tracksById = entries.map { it.trackId }
             .distinct()
             .chunked(SQLITE_IN_CHUNK_SIZE)
@@ -179,10 +180,14 @@ class PlaylistRepository @Inject constructor(
             .associateBy { it.id }
         return entries.indices.filter { idx ->
             val track = tracksById[entries[idx].trackId] ?: return@filter false
+            val hasLocal = !track.localUri.isNullOrBlank()
+            val hasReachableRemote = !track.subsonicSongId.isNullOrBlank() &&
+                track.subsonicServerId != null &&
+                track.subsonicServerId in reachableIds
             when (sourceMode) {
-                LibrarySourceMode.BOTH -> true
-                LibrarySourceMode.OFFLINE -> !track.localUri.isNullOrBlank()
-                LibrarySourceMode.ONLINE -> !track.subsonicSongId.isNullOrBlank()
+                LibrarySourceMode.BOTH -> hasLocal || hasReachableRemote
+                LibrarySourceMode.OFFLINE -> hasLocal
+                LibrarySourceMode.ONLINE -> hasReachableRemote
             }
         }
     }

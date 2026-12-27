@@ -8,7 +8,9 @@ import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.db.entity.PendingStarEntity
 import com.simpleopen.music.data.local.scanner.LocalLibraryScanner
+import com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor
 import com.simpleopen.music.data.worker.StarSyncWorker
+import com.simpleopen.music.di.IoDispatcher
 import com.simpleopen.music.domain.model.Album
 import com.simpleopen.music.domain.model.AlbumSortOrder
 import com.simpleopen.music.domain.model.Artist
@@ -20,14 +22,22 @@ import com.simpleopen.music.domain.model.SearchResults
 import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.domain.model.TrackSortOrder
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class LibraryRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -37,24 +47,35 @@ class LibraryRepository @Inject constructor(
     private val playlistDao: PlaylistDao,
     private val pendingStarDao: PendingStarDao,
     private val localLibraryScanner: LocalLibraryScanner,
+    private val serverReachabilityMonitor: ServerReachabilityMonitor,
+    @IoDispatcher ioDispatcher: CoroutineDispatcher,
 ) {
+    private val appScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
     val scanProgress: StateFlow<ScanState> = localLibraryScanner.scanProgress
+
+    private val reachableSqlIdsFlow: Flow<List<Long>> =
+        serverReachabilityMonitor.reachableServerIds
+            .map(ServerReachabilityMonitor::toSqlArg)
+            .distinctUntilChanged()
 
     fun tracks(
         sort: TrackSortOrder = TrackSortOrder.TITLE_ASC,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Track>> {
         val mode = sourceMode.name
-        val source = when (sort) {
-            TrackSortOrder.TITLE_ASC -> trackDao.observeAllByTitleAsc(mode)
-            TrackSortOrder.TITLE_DESC -> trackDao.observeAllByTitleDesc(mode)
-            TrackSortOrder.ARTIST_ASC -> trackDao.observeAllByArtistAsc(mode)
-            TrackSortOrder.ALBUM_ASC -> trackDao.observeAllByAlbumAsc(mode)
-            TrackSortOrder.YEAR_DESC -> trackDao.observeAllByYearDesc(mode)
-            TrackSortOrder.DATE_ADDED_DESC -> trackDao.observeAllByDateAddedDesc(mode)
-            TrackSortOrder.DURATION_DESC -> trackDao.observeAllByDurationDesc(mode)
+        return reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            val source = when (sort) {
+                TrackSortOrder.TITLE_ASC -> trackDao.observeAllByTitleAsc(mode, reachableIds)
+                TrackSortOrder.TITLE_DESC -> trackDao.observeAllByTitleDesc(mode, reachableIds)
+                TrackSortOrder.ARTIST_ASC -> trackDao.observeAllByArtistAsc(mode, reachableIds)
+                TrackSortOrder.ALBUM_ASC -> trackDao.observeAllByAlbumAsc(mode, reachableIds)
+                TrackSortOrder.YEAR_DESC -> trackDao.observeAllByYearDesc(mode, reachableIds)
+                TrackSortOrder.DATE_ADDED_DESC -> trackDao.observeAllByDateAddedDesc(mode, reachableIds)
+                TrackSortOrder.DURATION_DESC -> trackDao.observeAllByDurationDesc(mode, reachableIds)
+            }
+            source.map { list -> list.map { it.toDomain() } }
         }
-        return source.map { list -> list.map { it.toDomain() } }
     }
 
     fun albums(
@@ -62,14 +83,16 @@ class LibraryRepository @Inject constructor(
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Album>> {
         val mode = sourceMode.name
-        val source = when (sort) {
-            AlbumSortOrder.TITLE_ASC -> albumDao.observeAllByTitleAsc(mode)
-            AlbumSortOrder.ARTIST_ASC -> albumDao.observeAllByArtistAsc(mode)
-            AlbumSortOrder.YEAR_DESC -> albumDao.observeAllByYearDesc(mode)
-            AlbumSortOrder.DATE_ADDED_DESC -> albumDao.observeAllByDateAddedDesc(mode)
-            AlbumSortOrder.TRACK_COUNT_DESC -> albumDao.observeAllByTrackCountDesc(mode)
+        return reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            val source = when (sort) {
+                AlbumSortOrder.TITLE_ASC -> albumDao.observeAllByTitleAsc(mode, reachableIds)
+                AlbumSortOrder.ARTIST_ASC -> albumDao.observeAllByArtistAsc(mode, reachableIds)
+                AlbumSortOrder.YEAR_DESC -> albumDao.observeAllByYearDesc(mode, reachableIds)
+                AlbumSortOrder.DATE_ADDED_DESC -> albumDao.observeAllByDateAddedDesc(mode, reachableIds)
+                AlbumSortOrder.TRACK_COUNT_DESC -> albumDao.observeAllByTrackCountDesc(mode, reachableIds)
+            }
+            source.map { list -> list.map { it.toDomain() } }
         }
-        return source.map { list -> list.map { it.toDomain() } }
     }
 
     fun artists(
@@ -77,12 +100,14 @@ class LibraryRepository @Inject constructor(
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Artist>> {
         val mode = sourceMode.name
-        val source = when (sort) {
-            ArtistSortOrder.NAME_ASC -> artistDao.observeAllByNameAsc(mode)
-            ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAllByAlbumCountDesc(mode)
-            ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAllByTrackCountDesc(mode)
+        return reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            val source = when (sort) {
+                ArtistSortOrder.NAME_ASC -> artistDao.observeAllByNameAsc(mode, reachableIds)
+                ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAllByAlbumCountDesc(mode, reachableIds)
+                ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAllByTrackCountDesc(mode, reachableIds)
+            }
+            source.map { list -> list.map { it.toDomain() } }
         }
-        return source.map { list -> list.map { it.toDomain() } }
     }
 
     fun albumArtists(
@@ -90,12 +115,14 @@ class LibraryRepository @Inject constructor(
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     ): Flow<List<Artist>> {
         val mode = sourceMode.name
-        val source = when (sort) {
-            ArtistSortOrder.NAME_ASC -> artistDao.observeAlbumArtistsByNameAsc(mode)
-            ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAlbumArtistsByAlbumCountDesc(mode)
-            ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAlbumArtistsByTrackCountDesc(mode)
+        return reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            val source = when (sort) {
+                ArtistSortOrder.NAME_ASC -> artistDao.observeAlbumArtistsByNameAsc(mode, reachableIds)
+                ArtistSortOrder.ALBUM_COUNT_DESC -> artistDao.observeAlbumArtistsByAlbumCountDesc(mode, reachableIds)
+                ArtistSortOrder.TRACK_COUNT_DESC -> artistDao.observeAlbumArtistsByTrackCountDesc(mode, reachableIds)
+            }
+            source.map { list -> list.map { it.toDomain() } }
         }
-        return source.map { list -> list.map { it.toDomain() } }
     }
 
     fun track(trackId: Long): Flow<Track?> =
@@ -110,23 +137,32 @@ class LibraryRepository @Inject constructor(
     fun albumTracks(
         albumId: Long,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
-    ): Flow<List<Track>> =
-        trackDao.observeByAlbum(albumId, sourceMode.name).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<Track>> = reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+        trackDao.observeByAlbum(albumId, sourceMode.name, reachableIds)
+            .map { list -> list.map { it.toDomain() } }
+    }
 
     fun artistAlbums(
         artistId: Long,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
-    ): Flow<List<Album>> =
-        albumDao.observeByArtist(artistId, sourceMode.name).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<Album>> = reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+        albumDao.observeByArtist(artistId, sourceMode.name, reachableIds)
+            .map { list -> list.map { it.toDomain() } }
+    }
 
     fun artistTracks(
         artistId: Long,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
-    ): Flow<List<Track>> =
-        trackDao.observeByArtist(artistId, sourceMode.name).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<Track>> = reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+        trackDao.observeByArtist(artistId, sourceMode.name, reachableIds)
+            .map { list -> list.map { it.toDomain() } }
+    }
 
     fun favoriteTracks(sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH): Flow<List<Track>> =
-        trackDao.observeFavorites(sourceMode.name).map { list -> list.map { it.toDomain() } }
+        reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            trackDao.observeFavorites(sourceMode.name, reachableIds)
+                .map { list -> list.map { it.toDomain() } }
+        }
 
     fun search(
         query: String,
@@ -137,47 +173,55 @@ class LibraryRepository @Inject constructor(
             return flowOf(SearchResults())
         }
         val mode = sourceMode.name
-        return combine(
-            trackDao.search(trimmed, mode).map { list -> list.map { it.toDomain() } },
-            albumDao.search(trimmed, mode).map { list -> list.map { it.toDomain() } },
-            artistDao.search(trimmed, mode).map { list -> list.map { it.toDomain() } },
-            playlistDao.searchPlaylistsWithCounts(trimmed).map { list -> list.map { it.toDomain() } },
-        ) { tracks, albums, artists, playlists ->
-            SearchResults(
-                tracks = tracks,
-                albums = albums,
-                artists = artists,
-                playlists = playlists,
-            )
+        return reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            combine(
+                trackDao.search(trimmed, mode, reachableIds).map { list -> list.map { it.toDomain() } },
+                albumDao.search(trimmed, mode, reachableIds).map { list -> list.map { it.toDomain() } },
+                artistDao.search(trimmed, mode, reachableIds).map { list -> list.map { it.toDomain() } },
+                playlistDao.searchPlaylistsWithCounts(trimmed).map { list -> list.map { it.toDomain() } },
+            ) { tracks, albums, artists, playlists ->
+                SearchResults(
+                    tracks = tracks,
+                    albums = albums,
+                    artists = artists,
+                    playlists = playlists,
+                )
+            }
         }
     }
 
     fun recentlyAddedTracks(
         limit: Int = 20,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
-    ): Flow<List<Track>> =
-        trackDao.observeRecentlyAdded(limit, sourceMode.name).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<Track>> = reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+        trackDao.observeRecentlyAdded(limit, sourceMode.name, reachableIds)
+            .map { list -> list.map { it.toDomain() } }
+    }
 
     fun recentlyAddedAlbums(
         limit: Int = 12,
         sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
-    ): Flow<List<Album>> =
-        albumDao.observeRecentlyAdded(limit, sourceMode.name).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<Album>> = reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+        albumDao.observeRecentlyAdded(limit, sourceMode.name, reachableIds)
+            .map { list -> list.map { it.toDomain() } }
+    }
 
     fun libraryStats(sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH): Flow<LibraryStats> {
         val mode = sourceMode.name
-        return combine(
-            trackDao.observeTrackCount(mode),
-            albumDao.observeAlbumCount(mode),
-            artistDao.observeArtistCount(mode),
-            trackDao.observeTotalDurationMs(mode),
-        ) { trackCount, albumCount, artistCount, totalDurationMs ->
-            LibraryStats(
-                trackCount = trackCount,
-                albumCount = albumCount,
-                artistCount = artistCount,
-                totalDurationMs = totalDurationMs,
-            )
+        return reachableSqlIdsFlow.flatMapLatest { reachableIds ->
+            combine(
+                trackDao.observeTrackCount(mode, reachableIds),
+                albumDao.observeAlbumCount(mode, reachableIds),
+                artistDao.observeArtistCount(mode, reachableIds),
+                trackDao.observeTotalDurationMs(mode, reachableIds),
+            ) { trackCount, albumCount, artistCount, totalDurationMs ->
+                LibraryStats(
+                    trackCount = trackCount,
+                    albumCount = albumCount,
+                    artistCount = artistCount,
+                    totalDurationMs = totalDurationMs,
+                )
+            }
         }
     }
 
@@ -205,5 +249,18 @@ class LibraryRepository @Inject constructor(
         }
     }
 
-    suspend fun triggerLocalScan(): ScanState = localLibraryScanner.scan()
+    suspend fun triggerLocalScan(): ScanState {
+        serverReachabilityMonitor.refreshReachabilityAsync(force = true)
+        return localLibraryScanner.scan()
+    }
+
+    /**
+     * Launches a local library scan on the application-scoped coroutine so that navigating
+     * away from Settings (cancelling a ViewModel scope) does not abort the scan mid-flight.
+     */
+    fun triggerLocalScanAsync() {
+        appScope.launch {
+            triggerLocalScan()
+        }
+    }
 }

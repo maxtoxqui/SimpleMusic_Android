@@ -222,9 +222,9 @@ interface PlaylistDao {
         INNER JOIN playlist_tracks ON tracks.id = playlist_tracks.trackId
         WHERE playlist_tracks.playlistId = :playlistId
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         ORDER BY playlist_tracks.position ASC, playlist_tracks.id ASC
         """,
@@ -232,6 +232,7 @@ interface PlaylistDao {
     fun observePlaylistTracks(
         playlistId: Long,
         sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<List<TrackEntity>>
 
     @Query(

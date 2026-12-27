@@ -42,6 +42,9 @@ class SimpleMusicApp : Application(), Configuration.Provider, SingletonImageLoad
     @Inject
     lateinit var okHttpClient: OkHttpClient
 
+    @Inject
+    lateinit var serverReachabilityMonitor: com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefsLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
     private val metadataPolicyRef = AtomicReference(MetadataNetworkPolicy.WIFI_ONLY)

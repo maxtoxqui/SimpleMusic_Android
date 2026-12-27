@@ -62,15 +62,16 @@ interface PlayEventDao {
         INNER JOIN tracks ON tracks.id = play_events.trackId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         """,
     )
     fun observeListeningTotals(
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<ListeningTotalsRow>
 
     @Query(
@@ -81,9 +82,9 @@ interface PlayEventDao {
         WHERE (tracks.artistId = :artistId OR tracks.albumId IN (SELECT id FROM albums WHERE artistId = :artistId))
           AND play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
@@ -95,6 +96,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 10,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<List<TrackPlayCountRow>>
 
     @Query(
@@ -105,9 +107,9 @@ interface PlayEventDao {
         WHERE (tracks.artistId = :artistId OR tracks.albumId IN (SELECT id FROM albums WHERE artistId = :artistId))
           AND play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
@@ -119,6 +121,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 10,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): List<TrackPlayCountRow>
 
     @Query(
@@ -128,9 +131,9 @@ interface PlayEventDao {
         INNER JOIN tracks ON tracks.id = play_events.trackId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
@@ -141,6 +144,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 25,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<List<TrackPlayCountRow>>
 
     @Query(
@@ -150,9 +154,9 @@ interface PlayEventDao {
         INNER JOIN tracks ON tracks.id = play_events.trackId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY tracks.id
         ORDER BY playCount DESC, MAX(play_events.playedAtEpochMs) DESC, tracks.normalizedTitle ASC
@@ -163,6 +167,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 25,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): List<TrackPlayCountRow>
 
     @Query(
@@ -176,9 +181,9 @@ interface PlayEventDao {
         INNER JOIN artists ON artists.id = tracks.artistId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY artists.id
         ORDER BY playCount DESC, listenedDurationMs DESC, artists.name COLLATE NOCASE ASC
@@ -189,6 +194,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 10,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<List<ArtistPlayCountRow>>
 
     @Query(
@@ -202,9 +208,9 @@ interface PlayEventDao {
         INNER JOIN artists ON artists.id = tracks.artistId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY artists.id
         ORDER BY playCount DESC, listenedDurationMs DESC, artists.name COLLATE NOCASE ASC
@@ -215,6 +221,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 10,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): List<ArtistPlayCountRow>
 
     @Query(
@@ -228,9 +235,9 @@ interface PlayEventDao {
         INNER JOIN albums ON albums.id = tracks.albumId
         WHERE play_events.playedAtEpochMs >= :sinceEpochMs
           AND (
-              :sourceMode = 'BOTH'
-              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+              (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+              OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
           )
         GROUP BY albums.id
         ORDER BY playCount DESC, listenedDurationMs DESC, albums.title COLLATE NOCASE ASC
@@ -241,6 +248,7 @@ interface PlayEventDao {
         sinceEpochMs: Long,
         sourceMode: String = "BOTH",
         limit: Int = 10,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<List<AlbumPlayCountRow>>
 
     @Query(
@@ -249,9 +257,9 @@ interface PlayEventDao {
         FROM play_events
         INNER JOIN tracks ON tracks.id = play_events.trackId
         WHERE (
-            :sourceMode = 'BOTH'
-            OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
-            OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+            (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+            OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))
+            OR (:sourceMode = 'BOTH' AND (tracks.localUri IS NOT NULL OR (tracks.subsonicSongId IS NOT NULL AND tracks.subsonicServerId IN (:reachableServerIds))))
         )
         GROUP BY tracks.id
         ORDER BY MAX(play_events.playedAtEpochMs) DESC
@@ -261,6 +269,7 @@ interface PlayEventDao {
     fun observeRecentlyPlayedTracks(
         sourceMode: String = "BOTH",
         limit: Int = 15,
+        reachableServerIds: List<Long> = listOf(-1L),
     ): Flow<List<TrackEntity>>
 
     @Query(

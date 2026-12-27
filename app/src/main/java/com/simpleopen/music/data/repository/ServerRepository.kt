@@ -13,6 +13,7 @@ import com.simpleopen.music.data.local.db.entity.ServerEntity
 import com.simpleopen.music.data.local.db.entity.TrackEntity
 import com.simpleopen.music.data.remote.subsonic.CredentialVault
 import com.simpleopen.music.data.remote.subsonic.ServerEndpointResolver
+import com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.data.remote.subsonic.SubsonicAuth
 import com.simpleopen.music.data.remote.subsonic.UnifiedLibraryMerger
@@ -32,6 +33,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -53,6 +55,7 @@ class ServerRepository @Inject constructor(
     private val credentialVault: CredentialVault,
     private val endpointResolver: ServerEndpointResolver,
     private val apiClient: SubsonicApiClient,
+    private val serverReachabilityMonitor: ServerReachabilityMonitor,
 ) {
     private val syncMutex = Mutex()
     private val _isSyncing = MutableStateFlow(false)
@@ -165,6 +168,11 @@ class ServerRepository @Inject constructor(
 
     suspend fun setServerActive(serverId: Long, isActive: Boolean) = withContext(Dispatchers.IO) {
         serverDao.setActive(serverId, isActive)
+        if (!isActive) {
+            serverReachabilityMonitor.markUnreachable(serverId)
+        } else {
+            serverReachabilityMonitor.refreshReachabilityAsync(force = true)
+        }
     }
 
     /**
@@ -194,6 +202,7 @@ class ServerRepository @Inject constructor(
         }
         credentialVault.deletePassword(serverId)
         endpointResolver.invalidate(serverId)
+        serverReachabilityMonitor.markUnreachable(serverId)
     }
 
     suspend fun testConnection(
@@ -240,13 +249,23 @@ class ServerRepository @Inject constructor(
             ?: return@withContext Result.failure(
                 IllegalStateException("Missing saved credentials for server"),
             )
-        testConnection(
+        val result = testConnection(
             localUrl = localUrl,
             remoteUrl = remoteUrl,
             username = username,
             password = storedPassword,
             useLegacyAuth = useLegacyAuth,
         )
+        result.onSuccess {
+            if (serverDao.getById(serverId)?.isActive == true) {
+                serverReachabilityMonitor.markReachable(serverId)
+            }
+        }.onFailure { err ->
+            if (err is IOException) {
+                serverReachabilityMonitor.markUnreachable(serverId)
+            }
+        }
+        result
     }
 
     /**
@@ -490,10 +509,16 @@ class ServerRepository @Inject constructor(
             // Flush any stars queued while sync was in progress
             flushPendingStarsForServer(server)
 
+            if (server.isActive) {
+                serverReachabilityMonitor.markReachable(serverId)
+            }
             Result.success(syncedCount)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
+            if (t is IOException) {
+                serverReachabilityMonitor.markUnreachable(serverId)
+            }
             Result.failure(t)
         }
     }

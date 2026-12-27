@@ -86,7 +86,7 @@ class ArtistDetailViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val artistProfileResolver: ArtistProfileResolver,
     private val playEventDao: PlayEventDao,
-    private val artistDao: ArtistDao,
+    private val serverReachabilityMonitor: com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor,
     preferencesRepository: PreferencesRepository,
     private val playbackController: PlaybackController,
 ) : ViewModel() {
@@ -103,8 +103,7 @@ class ArtistDetailViewModel @Inject constructor(
 
     private val artistFlow = libraryRepository.artist(artistId)
     private val allArtistsFlow = sourceModeFlow.flatMapLatest { mode ->
-        artistDao.observeAllByNameAsc(sourceMode = mode.name)
-            .map { entities -> entities.map { it.toDomain() } }
+        libraryRepository.artists(sourceMode = mode)
     }
 
     private val artistAlbumsFlow = sourceModeFlow.flatMapLatest { mode ->
@@ -118,8 +117,11 @@ class ArtistDetailViewModel @Inject constructor(
     private val personalTopTracksFlow = combine(
         personalWindowFlow,
         sourceModeFlow,
-    ) { window, mode -> window to mode }
-        .flatMapLatest { (window, mode) ->
+        serverReachabilityMonitor.reachableServerIds
+            .map(com.simpleopen.music.data.remote.subsonic.ServerReachabilityMonitor::toSqlArg)
+            .distinctUntilChanged(),
+    ) { window, mode, reachableIds -> Triple(window, mode, reachableIds) }
+        .flatMapLatest { (window, mode, reachableIds) ->
             val nowMs = System.currentTimeMillis()
             val sinceMs = when (window) {
                 PersonalStatsWindow.ALL_TIME -> 0L
@@ -131,6 +133,7 @@ class ArtistDetailViewModel @Inject constructor(
                 sinceEpochMs = sinceMs,
                 sourceMode = mode.name,
                 limit = PERSONAL_TOP_LIMIT,
+                reachableServerIds = reachableIds,
             ).map { rows ->
                 rows.mapIndexed { index, row ->
                     PersonalTopTrack(
