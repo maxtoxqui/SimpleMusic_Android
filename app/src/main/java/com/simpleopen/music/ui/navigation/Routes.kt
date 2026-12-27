@@ -3,6 +3,8 @@ package com.simpleopen.music.ui.navigation
 object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
+    const val NOW_PLAYING = "now_playing"
+    const val QUEUE = "queue"
     const val SEARCH = "search"
     const val SETTINGS = "settings"
 

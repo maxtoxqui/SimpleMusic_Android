@@ -10,6 +10,7 @@ import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
 import com.simpleopen.music.data.repository.ServerRepository
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.PlaylistSyncWarning
 import com.simpleopen.music.domain.model.SubsonicServer
@@ -32,7 +33,7 @@ data class PlaylistDetailUiState(
     val tracks: List<Track> = emptyList(),
     val activeServers: List<SubsonicServer> = emptyList(),
     val currentTrackId: Long? = null,
-    val offlineOnlyMode: Boolean = false,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -49,12 +50,12 @@ class PlaylistDetailViewModel @Inject constructor(
 
     private val playlistId: Long = savedStateHandle.get<Long>(Routes.ARG_PLAYLIST_ID) ?: -1L
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
-    private val tracksFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        playlistRepository.observePlaylistTracks(playlistId, offlineOnly = offlineOnly)
+    private val tracksFlow = sourceModeFlow.flatMapLatest { mode ->
+        playlistRepository.observePlaylistTracks(playlistId, sourceMode = mode)
     }
 
     val uiState: StateFlow<PlaylistDetailUiState> = combine(
@@ -62,14 +63,14 @@ class PlaylistDetailViewModel @Inject constructor(
         tracksFlow,
         serverRepository.observeActiveServers(),
         playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        offlineOnlyFlow,
-    ) { playlist, tracks, activeServers, currentTrackId, offlineOnly ->
+        sourceModeFlow,
+    ) { playlist, tracks, activeServers, currentTrackId, mode ->
         PlaylistDetailUiState(
             playlist = playlist,
             tracks = tracks,
             activeServers = activeServers,
             currentTrackId = currentTrackId,
-            offlineOnlyMode = offlineOnly,
+            sourceMode = mode,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -132,7 +133,7 @@ class PlaylistDetailViewModel @Inject constructor(
                 playlistId = playlistId,
                 from = from,
                 to = to,
-                offlineOnly = uiState.value.offlineOnlyMode,
+                sourceMode = uiState.value.sourceMode,
             )
         }
     }
@@ -142,7 +143,7 @@ class PlaylistDetailViewModel @Inject constructor(
             playlistRepository.removeTrackFromPlaylist(
                 playlistId = playlistId,
                 position = position,
-                offlineOnly = uiState.value.offlineOnlyMode,
+                sourceMode = uiState.value.sourceMode,
             )
         }
     }

@@ -10,6 +10,7 @@ import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
 import com.simpleopen.music.domain.model.Album
 import com.simpleopen.music.domain.model.AudioQuality
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.navigation.Routes
@@ -31,7 +32,7 @@ data class AlbumDetailUiState(
     val playlists: List<Playlist> = emptyList(),
     val representativeQuality: AudioQuality? = null,
     val currentTrackId: Long? = null,
-    val offlineOnlyMode: Boolean = false,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,12 +48,12 @@ class AlbumDetailViewModel @Inject constructor(
 
     private val albumId: Long = savedStateHandle.get<Long>(Routes.ARG_ALBUM_ID) ?: -1L
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
-    private val albumTracksFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.albumTracks(albumId, offlineOnly = offlineOnly)
+    private val albumTracksFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.albumTracks(albumId, sourceMode = mode)
     }
 
     val uiState: StateFlow<AlbumDetailUiState> = combine(
@@ -60,8 +61,8 @@ class AlbumDetailViewModel @Inject constructor(
         albumTracksFlow,
         playlistRepository.observePlaylists(),
         playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        offlineOnlyFlow,
-    ) { album, tracks, playlists, currentTrackId, offlineOnly ->
+        sourceModeFlow,
+    ) { album, tracks, playlists, currentTrackId, mode ->
         val representativeQuality = tracks
             .map { it.audioQuality }
             .firstOrNull { it.formatBadge().isNotBlank() }
@@ -71,7 +72,7 @@ class AlbumDetailViewModel @Inject constructor(
             playlists = playlists,
             representativeQuality = representativeQuality,
             currentTrackId = currentTrackId,
-            offlineOnlyMode = offlineOnly,
+            sourceMode = mode,
         )
     }.stateIn(
         scope = viewModelScope,

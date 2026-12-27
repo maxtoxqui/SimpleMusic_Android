@@ -15,6 +15,7 @@ import com.simpleopen.music.domain.artist.FuzzyTrackMatcher
 import com.simpleopen.music.domain.model.Album
 import com.simpleopen.music.domain.model.Artist
 import com.simpleopen.music.domain.model.ArtistProfileData
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.PersonalStatsWindow
 import com.simpleopen.music.domain.model.PersonalTopTrack
 import com.simpleopen.music.domain.model.Playlist
@@ -44,7 +45,7 @@ data class ArtistDetailUiState(
     val tracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val currentTrackId: Long? = null,
-    val offlineOnlyMode: Boolean = false,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
     val personalWindow: PersonalStatsWindow = PersonalStatsWindow.ALL_TIME,
     val personalTopTracks: List<PersonalTopTrack> = emptyList(),
     val profileData: ArtistProfileData? = null,
@@ -60,7 +61,7 @@ private data class BaseArtistData(
     val tracks: List<Track>,
     val playlists: List<Playlist>,
     val currentTrackId: Long?,
-    val offlineOnlyMode: Boolean,
+    val sourceMode: LibrarySourceMode,
 )
 
 private data class ProfileResolutionState(
@@ -72,7 +73,7 @@ private data class ProfileResolutionRequest(
     val artist: Artist?,
     val tracks: List<Track>,
     val serverIds: List<Long>,
-    val offlineOnly: Boolean,
+    val sourceMode: LibrarySourceMode,
     val refreshCount: Int,
 )
 
@@ -92,8 +93,8 @@ class ArtistDetailViewModel @Inject constructor(
 
     private val artistId: Long = savedStateHandle.get<Long>(Routes.ARG_ARTIST_ID) ?: -1L
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
     private val personalWindowFlow = MutableStateFlow(PersonalStatsWindow.ALL_TIME)
@@ -101,24 +102,24 @@ class ArtistDetailViewModel @Inject constructor(
     private val profileRefreshCounter = MutableStateFlow(0)
 
     private val artistFlow = libraryRepository.artist(artistId)
-    private val allArtistsFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        artistDao.observeAllByNameAsc(offlineOnly = offlineOnly)
+    private val allArtistsFlow = sourceModeFlow.flatMapLatest { mode ->
+        artistDao.observeAllByNameAsc(sourceMode = mode.name)
             .map { entities -> entities.map { it.toDomain() } }
     }
 
-    private val artistAlbumsFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.artistAlbums(artistId, offlineOnly = offlineOnly)
+    private val artistAlbumsFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.artistAlbums(artistId, sourceMode = mode)
     }
 
-    private val artistTracksFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.artistTracks(artistId, offlineOnly = offlineOnly)
+    private val artistTracksFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.artistTracks(artistId, sourceMode = mode)
     }
 
     private val personalTopTracksFlow = combine(
         personalWindowFlow,
-        offlineOnlyFlow,
-    ) { window, offlineOnly -> window to offlineOnly }
-        .flatMapLatest { (window, offlineOnly) ->
+        sourceModeFlow,
+    ) { window, mode -> window to mode }
+        .flatMapLatest { (window, mode) ->
             val nowMs = System.currentTimeMillis()
             val sinceMs = when (window) {
                 PersonalStatsWindow.ALL_TIME -> 0L
@@ -128,7 +129,7 @@ class ArtistDetailViewModel @Inject constructor(
             playEventDao.observeArtistTopTracks(
                 artistId = artistId,
                 sinceEpochMs = sinceMs,
-                offlineOnly = offlineOnly,
+                sourceMode = mode.name,
                 limit = PERSONAL_TOP_LIMIT,
             ).map { rows ->
                 rows.mapIndexed { index, row ->
@@ -147,18 +148,18 @@ class ArtistDetailViewModel @Inject constructor(
     private val profileResolutionFlow: StateFlow<ProfileResolutionState> = combine(
         artistFlow,
         artistTracksFlow,
-        offlineOnlyFlow,
+        sourceModeFlow,
         profileRefreshCounter,
-    ) { artist, tracks, offlineOnly, refreshCount ->
+    ) { artist, tracks, mode, refreshCount ->
         ProfileResolutionRequest(
             artist = artist,
             tracks = tracks,
             serverIds = tracks.mapNotNull { it.subsonicServerId }.distinct().sorted(),
-            offlineOnly = offlineOnly,
+            sourceMode = mode,
             refreshCount = refreshCount,
         )
     }.distinctUntilChangedBy { req ->
-        listOf(req.artist?.id, req.artist?.name, req.serverIds, req.offlineOnly, req.refreshCount)
+        listOf(req.artist?.id, req.artist?.name, req.serverIds, req.sourceMode, req.refreshCount)
     }.flatMapLatest { req ->
         flow {
             val artist = req.artist
@@ -198,16 +199,16 @@ class ArtistDetailViewModel @Inject constructor(
         playlistRepository.observePlaylists(),
         combine(
             playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
-            offlineOnlyFlow,
-        ) { currentTrackId, offlineOnly -> currentTrackId to offlineOnly },
-    ) { artist, albums, tracks, playlists, (currentTrackId, offlineOnly) ->
+            sourceModeFlow,
+        ) { currentTrackId, mode -> currentTrackId to mode },
+    ) { artist, albums, tracks, playlists, (currentTrackId, mode) ->
         BaseArtistData(
             artist = artist,
             albums = albums,
             tracks = tracks,
             playlists = playlists,
             currentTrackId = currentTrackId,
-            offlineOnlyMode = offlineOnly,
+            sourceMode = mode,
         )
     }
 
@@ -239,7 +240,7 @@ class ArtistDetailViewModel @Inject constructor(
             tracks = base.tracks,
             playlists = base.playlists,
             currentTrackId = base.currentTrackId,
-            offlineOnlyMode = base.offlineOnlyMode,
+            sourceMode = base.sourceMode,
             personalWindow = window,
             personalTopTracks = personalTop,
             profileData = profile,

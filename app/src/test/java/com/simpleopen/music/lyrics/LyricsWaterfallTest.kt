@@ -7,6 +7,7 @@ import com.simpleopen.music.data.local.db.entity.ServerEntity
 import com.simpleopen.music.data.local.lyrics.EmbeddedLyricsReader
 import com.simpleopen.music.data.local.lyrics.SidecarLrcStore
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.network.NetworkStateProvider
 import com.simpleopen.music.data.remote.lyrics.LrclibApiClient
 import com.simpleopen.music.data.remote.lyrics.LrclibLyricsResult
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
@@ -14,10 +15,12 @@ import com.simpleopen.music.data.remote.subsonic.SubsonicLyricsResult
 import com.simpleopen.music.data.repository.LyricsRepository
 import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.LyricsSource
+import com.simpleopen.music.domain.model.MetadataNetworkPolicy
 import com.simpleopen.music.domain.model.SidecarWriteResult
 import com.simpleopen.music.domain.model.Track
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -30,6 +33,12 @@ import org.junit.Test
 class LyricsWaterfallTest {
 
     private val testDispatcher = StandardTestDispatcher()
+
+    private fun alwaysAllowNetwork() = mockk<NetworkStateProvider> {
+        every { canFetchMetadata(any()) } returns true
+        every { isNetworkAvailable() } returns true
+        every { isUnmeteredOrWifi() } returns true
+    }
 
     private fun sampleTrack(
         id: Long = 1L,
@@ -60,6 +69,7 @@ class LyricsWaterfallTest {
         subsonic: SubsonicApiClient = mockk(relaxed = true),
         lrclib: LrclibApiClient = mockk(relaxed = true),
         prefs: PreferencesRepository = mockk(relaxed = true),
+        network: NetworkStateProvider = alwaysAllowNetwork(),
         clockMs: () -> Long = { 10_000L },
     ) = LyricsRepository(
         sidecarLrcStore = sidecar,
@@ -69,6 +79,8 @@ class LyricsWaterfallTest {
         subsonicApiClient = subsonic,
         lrclibApiClient = lrclib,
         preferencesRepository = prefs,
+        networkStateProvider = network,
+        metadataCacheManager = null,
         ioDispatcher = testDispatcher,
         clockMs = clockMs,
     )
@@ -114,21 +126,33 @@ class LyricsWaterfallTest {
     }
 
     @Test
-    fun getLyrics_offlineOnlyBlocksRemoteCallsAfterLocalAndCacheMiss() = runTest(testDispatcher) {
+    fun getLyrics_networkPolicyNeverBlocksRemoteCallsAfterLocalAndCacheMiss() = runTest(testDispatcher) {
         val sidecar = mockk<SidecarLrcStore>()
         val embedded = mockk<EmbeddedLyricsReader>()
         val cacheDao = mockk<LyricsCacheDao>(relaxed = true)
         val subsonic = mockk<SubsonicApiClient>(relaxed = true)
         val lrclib = mockk<LrclibApiClient>(relaxed = true)
         val prefs = mockk<PreferencesRepository>()
+        val network = mockk<NetworkStateProvider> {
+            every { canFetchMetadata(MetadataNetworkPolicy.NEVER) } returns false
+            every { isNetworkAvailable() } returns true
+            every { isUnmeteredOrWifi() } returns true
+        }
 
-        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = true)
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(metadataNetworkPolicy = MetadataNetworkPolicy.NEVER)
         coEvery { sidecar.readSidecarLrc(any()) } returns null
         coEvery { embedded.readEmbeddedLyrics(any()) } returns null
         coEvery { cacheDao.getByTrackId(any()) } returns null
 
-        val result = buildRepo(sidecar, embedded, cacheDao, subsonic = subsonic, lrclib = lrclib, prefs = prefs)
-            .getLyrics(sampleTrack())
+        val result = buildRepo(
+            sidecar = sidecar,
+            embedded = embedded,
+            cacheDao = cacheDao,
+            subsonic = subsonic,
+            lrclib = lrclib,
+            prefs = prefs,
+            network = network,
+        ).getLyrics(sampleTrack())
 
         assertEquals(LyricsSource.NONE, result.source)
         assertTrue(result.offlineBlocked)
@@ -229,7 +253,10 @@ class LyricsWaterfallTest {
 
         assertEquals(LyricsSource.LRCLIB, result.source)
         assertEquals("Fresh LRCLIB", result.parsed.lines.first().text)
-        coVerify(exactly = 1) { cacheDao.deleteByTrackId(1L) }
+        coVerify(exactly = 0) { cacheDao.deleteByTrackId(1L) }
+        coVerify(exactly = 1) {
+            cacheDao.upsert(match { it.trackId == 1L && it.source == LyricsSource.LRCLIB && it.rawLrc == "[00:08.00]Fresh LRCLIB" })
+        }
     }
 
     @Test

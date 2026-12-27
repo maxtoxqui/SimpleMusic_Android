@@ -379,7 +379,7 @@
     <string name="lyrics_loading">Loading lyrics…</string>
     <string name="lyrics_not_found">No lyrics found</string>
     <string name="lyrics_not_found_subtitle">Try searching online again or add a matching .lrc file next to this song</string>
-    <string name="lyrics_offline_unavailable">Offline Only mode is enabled. Only local .lrc files, embedded tags, and cached lyrics are shown.</string>
+    <string name="lyrics_offline_unavailable">Online metadata fetching is paused by your network policy in Settings. Local .lrc files, embedded tags, and cached lyrics are still shown.</string>
     <string name="lyrics_instrumental">Instrumental</string>
     <string name="lyrics_instrumental_subtitle">This track has no vocal lyrics</string>
     <string name="lyrics_unsynced_badge">Unsynced</string>
@@ -406,7 +406,7 @@
     <string name="artist_bio_source_lastfm">Last.fm</string>
     <string name="artist_bio_cached">Cached</string>
     <string name="artist_bio_loading">Loading artist profile…</string>
-    <string name="artist_bio_offline_note">Offline Only mode is enabled. Showing cached artist info when available.</string>
+    <string name="artist_bio_offline_note">Online metadata fetching is paused by your network policy in Settings. Cached artist info is still shown when available.</string>
     <string name="artist_refresh_profile_cd">Refresh artist profile</string>
     <string name="artist_personal_popular_header">Your Top Songs</string>
     <string name="artist_window_all_time">All time</string>
@@ -427,7 +427,7 @@
     <string name="artist_active_present">present</string>
 
     <!-- M4: Settings Artist Metadata -->
-    <string name="settings_section_metadata">Artist Metadata</string>
+    <string name="settings_section_metadata">Online Metadata &amp; Cache</string>
     <string name="settings_metadata_keyless_note">Biographies and community charts load automatically using MusicBrainz, Wikipedia, and ListenBrainz with no API key required.</string>
     <string name="settings_lastfm_api_key">Last.fm API key (optional)</string>
     <string name="settings_lastfm_api_key_configured">Configured (encrypted)</string>
@@ -459,7 +459,7 @@
     <string name="stats_pending_scrobbles">%1$d pending scrobbles</string>
     <string name="stats_sync_scrobbles">Sync now</string>
     <string name="stats_scrobbles_synced">Synced %1$d scrobbles</string>
-    <string name="stats_scrobbles_offline_skipped">Offline Only mode is enabled. Scrobbles will sync once online.</string>
+    <string name="stats_scrobbles_offline_skipped">Could not sync scrobbles right now. They will retry once online.</string>
     <string name="stats_card_title">Your Listening</string>
     <string name="stats_top_artist_label">Top artist: %1$s</string>
     <string name="stats_top_song_label">Top song: %1$s</string>
@@ -487,7 +487,7 @@
     <string name="mix_saved_playlist_toast">Saved mix as \"%1$s\"</string>
     <string name="mix_refresh_cd">Refresh mix</string>
     <string name="mix_empty_title">No tracks match this mix yet</string>
-    <string name="mix_empty_subtitle">Try disabling Offline Only mode or listening to more songs to populate this mix.</string>
+    <string name="mix_empty_subtitle">Try switching your source mode or listening to more songs to populate this mix.</string>
     <string name="mix_save_dialog_title">Save Mix as Playlist</string>
     <string name="mix_save_dialog_placeholder">Playlist name</string>
     <string name="artist_action_radio">Artist Radio</string>
@@ -568,5 +568,69 @@
     <string name="widget_description">Control Simple Music playback and view current track info from your home screen.</string>
     <string name="widget_idle_title">Simple Music</string>
     <string name="widget_idle_subtitle">Tap to open player</string>
+
+    <!-- UX Redesign: Source Mode & Per-Track Icons -->
+    <string name="source_mode_offline">Offline</string>
+    <string name="source_mode_both">Both</string>
+    <string name="source_mode_online">Online</string>
+    <string name="track_source_local">Local file</string>
+    <string name="track_source_downloaded">Downloaded from Subsonic</string>
+    <string name="track_source_online">Online stream (Subsonic)</string>
+    <string name="search_filtered_offline_banner">Offline mode — showing local and downloaded music</string>
+    <string name="search_filtered_online_banner">Online mode — showing Subsonic server music</string>
+
+    <!-- UX Redesign: Navigation & Empty States -->
+    <string name="nav_playing">Playing</string>
+    <string name="nav_queue">Queue</string>
+    <string name="action_browse_library">Browse Library</string>
+    <string name="home_empty_online_title">No Subsonic songs available</string>
+    <string name="home_empty_online_subtitle">Connect and sync a Subsonic server in Settings, or switch back to Both or Offline mode.</string>
+
+    <!-- UX Redesign: Library & Folders -->
+    <string name="library_tab_album_artists">Album Artists</string>
+    <string name="library_empty_album_artists">No album artists found</string>
+    <string name="library_tab_folders">Folders</string>
+    <string name="library_stats_compact">%1$d songs · %2$d albums · %3$d artists</string>
+    <string name="library_listening_time_link">%1$s listened</string>
+    <string name="library_album_grid_cd">Album grid columns</string>
+    <plurals name="library_album_columns">
+        <item quantity="one">%d column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
+    <string name="folders_root">All Folders</string>
+    <string name="folders_play_all">Play Folder</string>
+    <string name="folders_shuffle_all">Shuffle</string>
+    <string name="folders_empty">No local or downloaded folders found</string>
+    <string name="folders_empty_online">Folder browsing is available in Offline or Both mode.</string>
+    <plurals name="folders_track_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="folders_subfolder_count">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+
+    <!-- UX Redesign: Metadata Network Policy, Cache & Folder Filter Feedback -->
+    <string name="settings_folder_filter_rescan_started">Folder filter updated. Rescanning library…</string>
+    <string name="settings_metadata_network_policy">Online metadata fetching</string>
+    <string name="settings_metadata_network_policy_subtitle">Applies to artist bios, popular songs, artist images, and online lyrics</string>
+    <string name="settings_metadata_policy_always">Always</string>
+    <string name="settings_metadata_policy_wifi">Wi-Fi only</string>
+    <string name="settings_metadata_policy_never">Never</string>
+    <string name="settings_metadata_refresh_interval">Auto-refresh interval</string>
+    <string name="settings_metadata_refresh_interval_subtitle">How often cached metadata is checked for updates</string>
+    <string name="settings_metadata_interval_daily">Daily</string>
+    <string name="settings_metadata_interval_weekly">Weekly</string>
+    <string name="settings_metadata_interval_biweekly">Bi-weekly</string>
+    <string name="settings_metadata_interval_monthly">Monthly</string>
+    <string name="settings_metadata_interval_manual">Manual only</string>
+    <string name="settings_metadata_cache_limit">Metadata &amp; image cache limit</string>
+    <string name="settings_metadata_cache_limit_subtitle">Combined limit for cached bios, lyrics, artist photos, and artwork</string>
+    <string name="settings_metadata_cache_mb">%1$d MB</string>
+    <string name="settings_metadata_cache_unlimited">Unlimited</string>
+    <string name="settings_metadata_cache_used">Using %1$s</string>
+    <string name="settings_metadata_clear_cache">Clear Cache</string>
+    <string name="settings_metadata_cache_cleared">Metadata and image cache cleared</string>
 </resources>
 

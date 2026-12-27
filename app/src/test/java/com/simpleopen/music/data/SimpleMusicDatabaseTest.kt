@@ -246,14 +246,18 @@ class SimpleMusicDatabaseTest {
         assertEquals(1, stats.localOnlyTrackCount)
         assertEquals("content://art/100", stats.artworkUri)
 
-        // Ordered tracks & offlineOnly filter
+        // Ordered tracks & sourceMode filter
         assertEquals(
             listOf(100L, 101L, 102L),
-            playlistDao.observePlaylistTracks(playlistId, offlineOnly = false).first().map { it.id },
+            playlistDao.observePlaylistTracks(playlistId, sourceMode = "BOTH").first().map { it.id },
         )
         assertEquals(
             listOf(100L, 102L),
-            playlistDao.observePlaylistTracks(playlistId, offlineOnly = true).first().map { it.id },
+            playlistDao.observePlaylistTracks(playlistId, sourceMode = "OFFLINE").first().map { it.id },
+        )
+        assertEquals(
+            listOf(101L, 102L),
+            playlistDao.observePlaylistTracks(playlistId, sourceMode = "ONLINE").first().map { it.id },
         )
 
         // Remove middle track (position 1) and verify contiguous reindexing
@@ -353,14 +357,20 @@ class SimpleMusicDatabaseTest {
         )
         trackDao.upsertAll(listOf(localTrack, remoteA, remoteB))
 
-        // Offline-only filtering across TrackDao, AlbumDao, ArtistDao
-        assertEquals(listOf(1L, 2L, 3L), trackDao.observeAllByTitleAsc(offlineOnly = false).first().map { it.id })
-        assertEquals(listOf(1L), trackDao.observeAllByTitleAsc(offlineOnly = true).first().map { it.id })
-        assertEquals(1, trackDao.observeTrackCount(offlineOnly = true).first())
-        assertEquals(listOf(10L), albumDao.observeAllByTitleAsc(offlineOnly = true).first().map { it.id })
-        assertEquals(listOf(1L), artistDao.observeAllByNameAsc(offlineOnly = true).first().map { it.id })
-        assertEquals(1, albumDao.observeAlbumCount(offlineOnly = true).first())
-        assertEquals(1, artistDao.observeArtistCount(offlineOnly = true).first())
+        // sourceMode filtering across TrackDao, AlbumDao, ArtistDao
+        assertEquals(listOf(1L, 2L, 3L), trackDao.observeAllByTitleAsc(sourceMode = "BOTH").first().map { it.id })
+        assertEquals(listOf(1L), trackDao.observeAllByTitleAsc(sourceMode = "OFFLINE").first().map { it.id })
+        assertEquals(listOf(2L, 3L), trackDao.observeAllByTitleAsc(sourceMode = "ONLINE").first().map { it.id })
+        assertEquals(1, trackDao.observeTrackCount(sourceMode = "OFFLINE").first())
+        assertEquals(2, trackDao.observeTrackCount(sourceMode = "ONLINE").first())
+        assertEquals(listOf(10L), albumDao.observeAllByTitleAsc(sourceMode = "OFFLINE").first().map { it.id })
+        assertEquals(listOf(20L), albumDao.observeAllByTitleAsc(sourceMode = "ONLINE").first().map { it.id })
+        assertEquals(listOf(1L), artistDao.observeAllByNameAsc(sourceMode = "OFFLINE").first().map { it.id })
+        assertEquals(listOf(2L), artistDao.observeAllByNameAsc(sourceMode = "ONLINE").first().map { it.id })
+        assertEquals(1, albumDao.observeAlbumCount(sourceMode = "OFFLINE").first())
+        assertEquals(1, artistDao.observeArtistCount(sourceMode = "OFFLINE").first())
+        assertEquals(listOf(1L, 2L), artistDao.observeAlbumArtistsByNameAsc(sourceMode = "BOTH").first().map { it.id })
+        assertEquals(listOf(1L), artistDao.observeAlbumArtistsByNameAsc(sourceMode = "OFFLINE").first().map { it.id })
 
         // Download lifecycle helpers
         assertEquals(2L, trackDao.getBySubsonicId(5L, "s-a")?.id)
@@ -372,9 +382,15 @@ class SimpleMusicDatabaseTest {
         trackDao.markDownloaded(2L, "file:///dl/s-a.flac", "/dl/s-a.flac", DownloadStatus.DOWNLOADED)
         assertEquals(listOf(2L), trackDao.observeDownloadedTracks().first().map { it.id })
         assertTrue(trackDao.observeActiveDownloads().first().isEmpty())
-        // Now album 20 & artist 2 appear in offlineOnly mode because track 2 is downloaded!
-        assertEquals(listOf(10L, 20L), albumDao.observeAllByTitleAsc(offlineOnly = true).first().map { it.id })
-        assertEquals(listOf(1L, 2L), artistDao.observeAllByNameAsc(offlineOnly = true).first().map { it.id })
+        // Now album 20 & artist 2 appear in OFFLINE mode because track 2 is downloaded!
+        assertEquals(listOf(10L, 20L), albumDao.observeAllByTitleAsc(sourceMode = "OFFLINE").first().map { it.id })
+        assertEquals(listOf(1L, 2L), artistDao.observeAllByNameAsc(sourceMode = "OFFLINE").first().map { it.id })
+
+        // clearLocalFileForTracks detaches local file metadata without deleting the row
+        trackDao.clearLocalFileForTracks(listOf(1L))
+        val clearedLocal = trackDao.getById(1L)!!
+        assertNull(clearedLocal.localUri)
+        assertNull(clearedLocal.localPath)
 
         // Removing server 5: delete remote-only tracks, detach server from downloaded tracks
         trackDao.deleteRemoteOnlyByServer(5L)
@@ -564,18 +580,29 @@ class SimpleMusicDatabaseTest {
         playDao.insert(PlayEventEntity(trackId = 501L, artistId = 1L, albumId = 10L, playedAtEpochMs = 3_000L, durationPlayedMs = 90_000L))
         playDao.insert(PlayEventEntity(trackId = 502L, artistId = 2L, albumId = 20L, playedAtEpochMs = 4_000L, durationPlayedMs = 60_000L))
 
-        val totals = playDao.observeListeningTotals(0L).first()
+        val totals = playDao.observeListeningTotals(0L, sourceMode = "BOTH").first()
         assertEquals(3, totals.playCount)
         assertEquals(270_000L, totals.totalDurationMs)
         assertEquals(2, totals.uniqueTracks)
         assertEquals(2, totals.uniqueArtists)
 
-        assertEquals(listOf(501L, 502L), playDao.observeTopTracks(0L, offlineOnly = false).first().map { it.track.id })
-        assertEquals(listOf(501L), playDao.observeTopTracks(0L, offlineOnly = true).first().map { it.track.id })
-        assertEquals(listOf(1L, 2L), playDao.observeTopArtists(0L, offlineOnly = false).first().map { it.artist.id })
-        assertEquals(listOf(10L, 20L), playDao.observeTopAlbums(0L, offlineOnly = false).first().map { it.album.id })
-        assertEquals(listOf(502L, 501L), playDao.observeRecentlyPlayedTracks(offlineOnly = false).first().map { it.id })
-        assertEquals(listOf(501L), playDao.observeRecentlyPlayedTracks(offlineOnly = true).first().map { it.id })
+        val offlineTotals = playDao.observeListeningTotals(0L, sourceMode = "OFFLINE").first()
+        assertEquals(2, offlineTotals.playCount)
+        assertEquals(210_000L, offlineTotals.totalDurationMs)
+        assertEquals(1, offlineTotals.uniqueTracks)
+
+        val onlineTotals = playDao.observeListeningTotals(0L, sourceMode = "ONLINE").first()
+        assertEquals(1, onlineTotals.playCount)
+        assertEquals(60_000L, onlineTotals.totalDurationMs)
+        assertEquals(1, onlineTotals.uniqueTracks)
+
+        assertEquals(listOf(501L, 502L), playDao.observeTopTracks(0L, sourceMode = "BOTH").first().map { it.track.id })
+        assertEquals(listOf(501L), playDao.observeTopTracks(0L, sourceMode = "OFFLINE").first().map { it.track.id })
+        assertEquals(listOf(502L), playDao.observeTopTracks(0L, sourceMode = "ONLINE").first().map { it.track.id })
+        assertEquals(listOf(1L, 2L), playDao.observeTopArtists(0L, sourceMode = "BOTH").first().map { it.artist.id })
+        assertEquals(listOf(10L, 20L), playDao.observeTopAlbums(0L, sourceMode = "BOTH").first().map { it.album.id })
+        assertEquals(listOf(502L, 501L), playDao.observeRecentlyPlayedTracks(sourceMode = "BOTH").first().map { it.id })
+        assertEquals(listOf(501L), playDao.observeRecentlyPlayedTracks(sourceMode = "OFFLINE").first().map { it.id })
 
         val summaries = playDao.getAllTrackPlaySummaries().associateBy { it.trackId }
         assertEquals(2, summaries[501L]?.playCount)
@@ -603,7 +630,7 @@ class SimpleMusicDatabaseTest {
     }
 
     @Test
-    fun artistProfileCacheDao_andPlayEventDao_windowAndOfflineQueries() = runTest {
+    fun artistProfileCacheDao_andPlayEventDao_windowAndSourceModeQueries() = runTest {
         val tLocal = sampleTrack(id = 301L, title = "Local Hit", normalizedTitle = "local hit", artistId = 9L, localUri = "content://media/301")
         val tRemote = sampleTrack(id = 302L, title = "Remote Hit", normalizedTitle = "remote hit", artistId = 9L, subsonicSongId = "r-302")
         database.trackDao().upsertAll(listOf(tLocal, tRemote))
@@ -622,19 +649,22 @@ class SimpleMusicDatabaseTest {
             ),
         )
 
-        val allTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, offlineOnly = false)
+        val allTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, sourceMode = "BOTH")
         assertEquals(listOf(302L, 301L), allTime.map { it.track.id })
         assertEquals(listOf(3, 2), allTime.map { it.playCount })
 
-        val monthly = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = now - 30 * dayMs, offlineOnly = false)
+        val monthly = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = now - 30 * dayMs, sourceMode = "BOTH")
         assertEquals(listOf(3, 1), monthly.map { it.playCount })
 
-        val weekly = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = now - 7 * dayMs, offlineOnly = false)
+        val weekly = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = now - 7 * dayMs, sourceMode = "BOTH")
         assertEquals(listOf(302L), weekly.map { it.track.id })
 
-        val offlineAllTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, offlineOnly = true)
+        val offlineAllTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, sourceMode = "OFFLINE")
         assertEquals(listOf(301L), offlineAllTime.map { it.track.id })
         assertEquals(2, offlineAllTime.first().playCount)
+
+        val onlineAllTime = database.playEventDao().getArtistTopTracks(9L, sinceEpochMs = 0L, sourceMode = "ONLINE")
+        assertEquals(listOf(302L), onlineAllTime.map { it.track.id })
 
         // ArtistProfileCache TTL eviction
         database.artistProfileCacheDao().upsert(

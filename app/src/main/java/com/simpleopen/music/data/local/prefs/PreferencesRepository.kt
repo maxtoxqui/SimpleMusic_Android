@@ -11,6 +11,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.AudioFocusPolicy
+import com.simpleopen.music.domain.model.LibrarySourceMode
+import com.simpleopen.music.domain.model.MetadataNetworkPolicy
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.ReplayGainMode
 import com.simpleopen.music.domain.model.StreamingQuality
 import com.simpleopen.music.simpleopen.theme.ThemeMode
@@ -51,7 +54,25 @@ class PreferencesRepository @Inject constructor(
                 ?.let { runCatching { AudioFocusPolicy.valueOf(it) }.getOrNull() }
                 ?: AudioFocusPolicy.PAUSE,
             autoResumeOnBluetooth = prefs[KEY_AUTO_RESUME_BLUETOOTH] ?: false,
-            offlineOnlyMode = prefs[KEY_OFFLINE_ONLY_MODE] ?: false,
+            librarySourceMode = prefs[KEY_LIBRARY_SOURCE_MODE]
+                ?.let { runCatching { LibrarySourceMode.valueOf(it) }.getOrNull() }
+                ?: if (prefs[KEY_OFFLINE_ONLY_MODE] == true) {
+                    LibrarySourceMode.OFFLINE
+                } else {
+                    LibrarySourceMode.BOTH
+                },
+            metadataNetworkPolicy = prefs[KEY_METADATA_NETWORK_POLICY]
+                ?.let { runCatching { MetadataNetworkPolicy.valueOf(it) }.getOrNull() }
+                ?: MetadataNetworkPolicy.WIFI_ONLY,
+            metadataRefreshInterval = prefs[KEY_METADATA_REFRESH_INTERVAL]
+                ?.let { runCatching { MetadataRefreshInterval.valueOf(it) }.getOrNull() }
+                ?: MetadataRefreshInterval.WEEKLY,
+            metadataCacheLimitMb = prefs[KEY_METADATA_CACHE_LIMIT_MB]
+                ?.let { if (it <= 0) 0 else it.coerceAtLeast(50) }
+                ?: AppPreferences.DEFAULT_METADATA_CACHE_LIMIT_MB,
+            albumGridColumns = (prefs[KEY_ALBUM_GRID_COLUMNS]
+                ?: AppPreferences.DEFAULT_ALBUM_GRID_COLUMNS)
+                .coerceIn(2, 4),
             wifiStreamQuality = prefs[KEY_WIFI_STREAM_QUALITY]
                 ?.let { runCatching { StreamingQuality.valueOf(it) }.getOrNull() }
                 ?: StreamingQuality.RAW,
@@ -138,8 +159,29 @@ class PreferencesRepository @Inject constructor(
         dataStore.edit { it[KEY_AUTO_RESUME_BLUETOOTH] = enabled }
     }
 
-    suspend fun setOfflineOnlyMode(enabled: Boolean) {
-        dataStore.edit { it[KEY_OFFLINE_ONLY_MODE] = enabled }
+    suspend fun setLibrarySourceMode(mode: LibrarySourceMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_LIBRARY_SOURCE_MODE] = mode.name
+            prefs.remove(KEY_OFFLINE_ONLY_MODE)
+        }
+    }
+
+    suspend fun setMetadataNetworkPolicy(policy: MetadataNetworkPolicy) {
+        dataStore.edit { it[KEY_METADATA_NETWORK_POLICY] = policy.name }
+    }
+
+    suspend fun setMetadataRefreshInterval(interval: MetadataRefreshInterval) {
+        dataStore.edit { it[KEY_METADATA_REFRESH_INTERVAL] = interval.name }
+    }
+
+    suspend fun setMetadataCacheLimitMb(limitMb: Int) {
+        dataStore.edit {
+            it[KEY_METADATA_CACHE_LIMIT_MB] = if (limitMb <= 0) 0 else limitMb.coerceAtLeast(50)
+        }
+    }
+
+    suspend fun setAlbumGridColumns(columns: Int) {
+        dataStore.edit { it[KEY_ALBUM_GRID_COLUMNS] = columns.coerceIn(2, 4) }
     }
 
     suspend fun setWifiStreamQuality(quality: StreamingQuality) {
@@ -210,6 +252,11 @@ class PreferencesRepository @Inject constructor(
         wifiStreamQuality: StreamingQuality,
         cellularStreamQuality: StreamingQuality,
         streamCacheLimitMb: Int,
+        librarySourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
+        metadataNetworkPolicy: MetadataNetworkPolicy = MetadataNetworkPolicy.WIFI_ONLY,
+        metadataRefreshInterval: MetadataRefreshInterval = MetadataRefreshInterval.WEEKLY,
+        metadataCacheLimitMb: Int = AppPreferences.DEFAULT_METADATA_CACHE_LIMIT_MB,
+        albumGridColumns: Int = AppPreferences.DEFAULT_ALBUM_GRID_COLUMNS,
     ) {
         dataStore.edit { prefs ->
             prefs[KEY_THEME_MODE] = themeMode.name
@@ -227,6 +274,12 @@ class PreferencesRepository @Inject constructor(
             prefs[KEY_WIFI_STREAM_QUALITY] = wifiStreamQuality.name
             prefs[KEY_CELLULAR_STREAM_QUALITY] = cellularStreamQuality.name
             prefs[KEY_STREAM_CACHE_LIMIT_MB] = streamCacheLimitMb.coerceAtLeast(128)
+            prefs[KEY_LIBRARY_SOURCE_MODE] = librarySourceMode.name
+            prefs.remove(KEY_OFFLINE_ONLY_MODE)
+            prefs[KEY_METADATA_NETWORK_POLICY] = metadataNetworkPolicy.name
+            prefs[KEY_METADATA_REFRESH_INTERVAL] = metadataRefreshInterval.name
+            prefs[KEY_METADATA_CACHE_LIMIT_MB] = if (metadataCacheLimitMb <= 0) 0 else metadataCacheLimitMb.coerceAtLeast(50)
+            prefs[KEY_ALBUM_GRID_COLUMNS] = albumGridColumns.coerceIn(2, 4)
         }
     }
 
@@ -262,6 +315,11 @@ class PreferencesRepository @Inject constructor(
         private val KEY_AUDIO_FOCUS_POLICY = stringPreferencesKey("audio_focus_policy")
         private val KEY_AUTO_RESUME_BLUETOOTH = booleanPreferencesKey("auto_resume_bluetooth")
         private val KEY_OFFLINE_ONLY_MODE = booleanPreferencesKey("offline_only_mode")
+        private val KEY_LIBRARY_SOURCE_MODE = stringPreferencesKey("library_source_mode")
+        private val KEY_METADATA_NETWORK_POLICY = stringPreferencesKey("metadata_network_policy")
+        private val KEY_METADATA_REFRESH_INTERVAL = stringPreferencesKey("metadata_refresh_interval")
+        private val KEY_METADATA_CACHE_LIMIT_MB = intPreferencesKey("metadata_cache_limit_mb")
+        private val KEY_ALBUM_GRID_COLUMNS = intPreferencesKey("album_grid_columns")
         private val KEY_WIFI_STREAM_QUALITY = stringPreferencesKey("wifi_stream_quality")
         private val KEY_CELLULAR_STREAM_QUALITY = stringPreferencesKey("cellular_stream_quality")
         private val KEY_STREAM_CACHE_LIMIT_MB = intPreferencesKey("stream_cache_limit_mb")

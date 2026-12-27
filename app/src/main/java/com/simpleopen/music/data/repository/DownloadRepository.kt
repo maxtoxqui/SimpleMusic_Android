@@ -1,6 +1,7 @@
 package com.simpleopen.music.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -10,10 +11,14 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.simpleopen.music.audio.StreamCacheManager
+import com.simpleopen.music.data.local.db.SimpleMusicDatabase
+import com.simpleopen.music.data.local.db.dao.AlbumDao
+import com.simpleopen.music.data.local.db.dao.ArtistDao
 import com.simpleopen.music.data.local.db.dao.PlaylistDao
 import com.simpleopen.music.data.local.db.dao.TrackDao
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.local.storage.DownloadStorageManager
+import com.simpleopen.music.data.remote.subsonic.UnifiedLibraryMerger
 import com.simpleopen.music.data.worker.DownloadWorker
 import com.simpleopen.music.di.IoDispatcher
 import com.simpleopen.music.domain.model.DownloadStatus
@@ -35,7 +40,10 @@ import javax.inject.Singleton
 @Singleton
 class DownloadRepository @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val database: SimpleMusicDatabase,
     private val trackDao: TrackDao,
+    private val albumDao: AlbumDao,
+    private val artistDao: ArtistDao,
     private val playlistDao: PlaylistDao,
     private val downloadStorageManager: DownloadStorageManager,
     private val streamCacheManager: StreamCacheManager,
@@ -132,8 +140,11 @@ class DownloadRepository @Inject constructor(
         if (track.subsonicServerId != null && !track.subsonicSongId.isNullOrBlank()) {
             trackDao.clearDownload(trackId)
         } else if (track.downloadStatus == DownloadStatus.DOWNLOADED) {
-            trackDao.deleteById(trackId)
-            playlistDao.pruneOrphanedPlaylistTracks()
+            database.withTransaction {
+                trackDao.deleteById(trackId)
+                playlistDao.pruneOrphanedPlaylistTracks()
+                rebuildRelationalTablesLocked()
+            }
         }
     }
 
@@ -193,8 +204,21 @@ class DownloadRepository @Inject constructor(
             }
         }
         if (deletedAnyTrackRow) {
-            playlistDao.pruneOrphanedPlaylistTracks()
+            database.withTransaction {
+                playlistDao.pruneOrphanedPlaylistTracks()
+                rebuildRelationalTablesLocked()
+            }
         }
+    }
+
+    private suspend fun rebuildRelationalTablesLocked() {
+        val remaining = trackDao.getAllTracks()
+        val (normalizedTracks, albums, artists) = UnifiedLibraryMerger.buildRelationalEntities(remaining)
+        if (normalizedTracks.isNotEmpty()) {
+            trackDao.upsertAll(normalizedTracks)
+        }
+        albumDao.replaceAll(albums)
+        artistDao.replaceAll(artists)
     }
 
     companion object {

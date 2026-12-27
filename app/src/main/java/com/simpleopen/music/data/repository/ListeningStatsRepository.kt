@@ -1,6 +1,7 @@
 package com.simpleopen.music.data.repository
 
 import com.simpleopen.music.data.local.db.dao.PlayEventDao
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.ListeningStatsSummary
 import com.simpleopen.music.domain.model.StatsPeriod
 import com.simpleopen.music.domain.model.TopAlbumStat
@@ -19,15 +20,16 @@ class ListeningStatsRepository @Inject constructor(
 ) {
     fun observeStats(
         period: StatsPeriod,
-        offlineOnly: Boolean,
+        sourceMode: LibrarySourceMode,
         topLimit: Int = 10,
     ): Flow<ListeningStatsSummary> {
         val sinceMs = sinceEpochMsFor(period, System.currentTimeMillis())
+        val mode = sourceMode.name
         return combine(
-            playEventDao.observeListeningTotals(sinceMs),
-            playEventDao.observeTopTracks(sinceMs, offlineOnly, topLimit),
-            playEventDao.observeTopArtists(sinceMs, offlineOnly, topLimit),
-            playEventDao.observeTopAlbums(sinceMs, offlineOnly, topLimit),
+            playEventDao.observeListeningTotals(sinceMs, mode),
+            playEventDao.observeTopTracks(sinceMs, mode, topLimit),
+            playEventDao.observeTopArtists(sinceMs, mode, topLimit),
+            playEventDao.observeTopAlbums(sinceMs, mode, topLimit),
         ) { totals, topTrackRows, topArtistRows, topAlbumRows ->
             ListeningStatsSummary(
                 period = period,
@@ -63,9 +65,9 @@ class ListeningStatsRepository @Inject constructor(
     }
 
     fun observeRecentlyPlayed(
-        offlineOnly: Boolean,
+        sourceMode: LibrarySourceMode,
         limit: Int = 15,
-    ): Flow<List<Track>> = playEventDao.observeRecentlyPlayedTracks(offlineOnly, limit)
+    ): Flow<List<Track>> = playEventDao.observeRecentlyPlayedTracks(sourceMode.name, limit)
         .map { rows -> rows.map { it.toDomain() } }
 
     companion object {

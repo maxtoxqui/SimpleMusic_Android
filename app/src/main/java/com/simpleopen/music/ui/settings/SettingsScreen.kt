@@ -3,6 +3,7 @@ package com.simpleopen.music.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
@@ -58,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,8 +78,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleopen.music.BuildConfig
 import com.simpleopen.music.R
+import com.simpleopen.music.data.local.scanner.ScannerFilter
 import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.AudioFocusPolicy
+import com.simpleopen.music.domain.model.MetadataNetworkPolicy
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.ReplayGainMode
 import com.simpleopen.music.domain.model.ScanState
 import com.simpleopen.music.simpleopen.i18n.AppLanguage
@@ -85,8 +91,6 @@ import com.simpleopen.music.simpleopen.theme.ThemeMode
 import com.simpleopen.music.ui.components.rememberAudioPermissionRequester
 import com.simpleopen.music.ui.components.rememberBluetoothConnectPermissionRequester
 import kotlinx.coroutines.launch
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -107,6 +111,10 @@ fun SettingsScreen(
     val hasLastFmApiKey by viewModel.hasLastFmApiKey.collectAsStateWithLifecycle()
     val usbDacStatus by viewModel.usbDacStatus.collectAsStateWithLifecycle()
     val isBackupBusy by viewModel.isBackupBusy.collectAsStateWithLifecycle()
+    val metadataCacheSizeBytes by viewModel.metadataCacheSizeBytes.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        viewModel.refreshMetadataCacheSize()
+    }
     var showLastFmDialog by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     val context = LocalContext.current
@@ -116,6 +124,8 @@ fun SettingsScreen(
     val permissionDeniedMessage = stringResource(R.string.permission_audio_denied)
     val lastFmSavedMessage = stringResource(R.string.settings_lastfm_saved)
     val lastFmClearedMessage = stringResource(R.string.settings_lastfm_cleared)
+    val folderFilterRescanMessage = stringResource(R.string.settings_folder_filter_rescan_started)
+    val metadataCacheClearedMessage = stringResource(R.string.settings_metadata_cache_cleared)
     val sourceUrl = stringResource(R.string.settings_about_source_url)
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -175,6 +185,7 @@ fun SettingsScreen(
                 )
             }
             viewModel.addWhitelistedFolder(uri.toString())
+            scope.launch { snackbarHostState.showSnackbar(folderFilterRescanMessage) }
         }
     }
 
@@ -189,15 +200,12 @@ fun SettingsScreen(
                 )
             }
             viewModel.addBlacklistedFolder(uri.toString())
+            scope.launch { snackbarHostState.showSnackbar(folderFilterRescanMessage) }
         }
     }
 
     val activeLanguage = remember(prefs.languageTag) {
-        if (prefs.languageTag.isNotBlank()) {
-            AppLanguage.fromLanguageTag(prefs.languageTag)
-        } else {
-            LocaleManager.getCurrentLanguage()
-        }
+        LocaleManager.getCurrentLanguage()
     }
 
     Scaffold(
@@ -406,7 +414,10 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_whitelisted_folders_subtitle),
                         folders = prefs.whitelistedFolders.toList().sorted(),
                         onAddFolder = { whitelistFolderPicker.launch(null) },
-                        onRemoveFolder = viewModel::removeWhitelistedFolder,
+                        onRemoveFolder = { folder ->
+                            viewModel.removeWhitelistedFolder(folder)
+                            scope.launch { snackbarHostState.showSnackbar(folderFilterRescanMessage) }
+                        },
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
@@ -416,7 +427,10 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_blacklisted_folders_subtitle),
                         folders = prefs.blacklistedFolders.toList().sorted(),
                         onAddFolder = { blacklistFolderPicker.launch(null) },
-                        onRemoveFolder = viewModel::removeBlacklistedFolder,
+                        onRemoveFolder = { folder ->
+                            viewModel.removeBlacklistedFolder(folder)
+                            scope.launch { snackbarHostState.showSnackbar(folderFilterRescanMessage) }
+                        },
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
@@ -609,6 +623,10 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
 
                     // Crossfade slider (0..12s, preserving gapless album playback)
+                    var crossfadeSliderValue by remember(prefs.crossfadeSeconds) {
+                        mutableStateOf(prefs.crossfadeSeconds.toFloat())
+                    }
+                    val displayedCrossfadeSec = crossfadeSliderValue.roundToInt()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -620,10 +638,10 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = if (prefs.crossfadeSeconds == 0) {
+                            text = if (displayedCrossfadeSec == 0) {
                                 stringResource(R.string.settings_crossfade_off)
                             } else {
-                                stringResource(R.string.settings_crossfade_seconds, prefs.crossfadeSeconds)
+                                stringResource(R.string.settings_crossfade_seconds, displayedCrossfadeSec)
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
@@ -636,8 +654,14 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Slider(
-                        value = prefs.crossfadeSeconds.toFloat(),
-                        onValueChange = { viewModel.setCrossfadeSeconds(it.roundToInt()) },
+                        value = crossfadeSliderValue,
+                        onValueChange = { crossfadeSliderValue = it },
+                        onValueChangeFinished = {
+                            val target = crossfadeSliderValue.roundToInt()
+                            if (target != prefs.crossfadeSeconds) {
+                                viewModel.setCrossfadeSeconds(target)
+                            }
+                        },
                         valueRange = 0f..AppPreferences.MAX_CROSSFADE_SECONDS.toFloat(),
                         steps = AppPreferences.MAX_CROSSFADE_SECONDS - 1,
                         modifier = Modifier.fillMaxWidth(),
@@ -754,11 +778,138 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 5: Artist Metadata (Keyless + optional Last.fm key)
+            // Section 5: Online Metadata & Cache
             item(key = "section_metadata") {
                 SettingsSectionCard(
                     title = stringResource(R.string.settings_section_metadata),
                 ) {
+                    Text(
+                        text = stringResource(R.string.settings_metadata_network_policy),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_metadata_network_policy_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val policyOptions = listOf(
+                            MetadataNetworkPolicy.ALWAYS to R.string.settings_metadata_policy_always,
+                            MetadataNetworkPolicy.WIFI_ONLY to R.string.settings_metadata_policy_wifi,
+                            MetadataNetworkPolicy.NEVER to R.string.settings_metadata_policy_never,
+                        )
+                        policyOptions.forEach { (policy, labelRes) ->
+                            FilterChip(
+                                selected = prefs.metadataNetworkPolicy == policy,
+                                onClick = { viewModel.setMetadataNetworkPolicy(policy) },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    Text(
+                        text = stringResource(R.string.settings_metadata_refresh_interval),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_metadata_refresh_interval_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val intervalOptions = listOf(
+                            MetadataRefreshInterval.DAILY to R.string.settings_metadata_interval_daily,
+                            MetadataRefreshInterval.WEEKLY to R.string.settings_metadata_interval_weekly,
+                            MetadataRefreshInterval.BIWEEKLY to R.string.settings_metadata_interval_biweekly,
+                            MetadataRefreshInterval.MONTHLY to R.string.settings_metadata_interval_monthly,
+                            MetadataRefreshInterval.MANUAL to R.string.settings_metadata_interval_manual,
+                        )
+                        intervalOptions.forEach { (interval, labelRes) ->
+                            FilterChip(
+                                selected = prefs.metadataRefreshInterval == interval,
+                                onClick = { viewModel.setMetadataRefreshInterval(interval) },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                    Text(
+                        text = stringResource(R.string.settings_metadata_cache_limit),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_metadata_cache_limit_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AppPreferences.METADATA_CACHE_LIMIT_OPTIONS_MB.forEach { limitMb ->
+                            val label = when (limitMb) {
+                                0 -> stringResource(R.string.settings_metadata_cache_unlimited)
+                                1024 -> stringResource(R.string.storage_cache_1gb)
+                                else -> stringResource(R.string.settings_metadata_cache_mb, limitMb)
+                            }
+                            FilterChip(
+                                selected = prefs.metadataCacheLimitMb == limitMb,
+                                onClick = { viewModel.setMetadataCacheLimitMb(limitMb) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_metadata_cache_used,
+                                Formatter.formatShortFileSize(context, metadataCacheSizeBytes),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.clearMetadataCache {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(metadataCacheClearedMessage)
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings_metadata_clear_cache))
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
                     Text(
                         text = stringResource(R.string.settings_metadata_keyless_note),
                         style = MaterialTheme.typography.bodySmall,
@@ -1001,7 +1152,7 @@ private fun FolderListBlock(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = formatFolderDisplayPath(folder),
+                        text = ScannerFilter.formatDisplayPath(folder),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -1033,28 +1184,6 @@ private fun FolderListBlock(
         Spacer(modifier = Modifier.width(8.dp))
         Text(stringResource(R.string.settings_add_folder))
     }
-}
-
-private fun formatFolderDisplayPath(raw: String): String {
-    val decoded = runCatching {
-        URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
-    }.getOrDefault(raw)
-    val treeIdx = decoded.indexOf("/tree/")
-    if (treeIdx >= 0) {
-        val segment = decoded.substring(treeIdx + "/tree/".length).substringBefore('?')
-        val colonIdx = segment.indexOf(':')
-        if (colonIdx >= 0) {
-            val volume = segment.substring(0, colonIdx)
-            val relative = segment.substring(colonIdx + 1).trimStart('/')
-            return if (volume.equals("primary", ignoreCase = true)) {
-                if (relative.isEmpty()) "/" else "/$relative"
-            } else {
-                if (relative.isEmpty()) volume else "$volume/$relative"
-            }
-        }
-        return segment
-    }
-    return decoded
 }
 
 @Composable

@@ -64,6 +64,11 @@ data class PreferencesBackup(
     val wifiStreamQuality: String = "RAW",
     val cellularStreamQuality: String = "OPUS_192",
     val streamCacheLimitMb: Int = 1024,
+    val librarySourceMode: String = "BOTH",
+    val metadataNetworkPolicy: String = "WIFI_ONLY",
+    val metadataRefreshInterval: String = "WEEKLY",
+    val metadataCacheLimitMb: Int = 250,
+    val albumGridColumns: Int = 2,
 )
 
 @Serializable

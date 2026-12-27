@@ -7,6 +7,7 @@ import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.repository.ListeningStatsRepository
 import com.simpleopen.music.data.repository.ScrobbleFlushResult
 import com.simpleopen.music.data.repository.ScrobbleRepository
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.ListeningStatsSummary
 import com.simpleopen.music.domain.model.StatsPeriod
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,7 +29,7 @@ data class StatsUiState(
     val pendingScrobbleCount: Int = 0,
     val isSyncingScrobbles: Boolean = false,
     val currentTrackId: Long? = null,
-    val offlineOnlyMode: Boolean = false,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,14 +44,14 @@ class StatsViewModel @Inject constructor(
     private val periodFlow = MutableStateFlow(StatsPeriod.WEEKLY)
     private val isSyncingScrobblesFlow = MutableStateFlow(false)
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
-    private val statsFlow = combine(periodFlow, offlineOnlyFlow) { period, offlineOnly ->
-        period to offlineOnly
-    }.flatMapLatest { (period, offlineOnly) ->
-        listeningStatsRepository.observeStats(period = period, offlineOnly = offlineOnly, topLimit = 10)
+    private val statsFlow = combine(periodFlow, sourceModeFlow) { period, mode ->
+        period to mode
+    }.flatMapLatest { (period, mode) ->
+        listeningStatsRepository.observeStats(period = period, sourceMode = mode, topLimit = 10)
     }
 
     val uiState: StateFlow<StatsUiState> = combine(
@@ -58,15 +59,15 @@ class StatsViewModel @Inject constructor(
         scrobbleRepository.observePendingScrobbleCount(),
         isSyncingScrobblesFlow,
         playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        offlineOnlyFlow,
-    ) { summary, pendingCount, isSyncing, currentTrackId, offlineOnly ->
+        sourceModeFlow,
+    ) { summary, pendingCount, isSyncing, currentTrackId, mode ->
         StatsUiState(
             period = summary.period,
             summary = summary,
             pendingScrobbleCount = pendingCount,
             isSyncingScrobbles = isSyncing,
             currentTrackId = currentTrackId,
-            offlineOnlyMode = offlineOnly,
+            sourceMode = mode,
         )
     }.stateIn(
         scope = viewModelScope,

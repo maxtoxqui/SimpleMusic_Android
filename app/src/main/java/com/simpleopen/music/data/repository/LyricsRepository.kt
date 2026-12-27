@@ -1,24 +1,28 @@
 package com.simpleopen.music.data.repository
 
 import android.net.Uri
+import com.simpleopen.music.data.cache.MetadataCacheManager
 import com.simpleopen.music.data.local.db.dao.LyricsCacheDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.entity.LyricsCacheEntity
 import com.simpleopen.music.data.local.lyrics.EmbeddedLyricsReader
 import com.simpleopen.music.data.local.lyrics.SidecarLrcStore
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.network.NetworkStateProvider
 import com.simpleopen.music.data.remote.lyrics.LrclibApiClient
 import com.simpleopen.music.data.remote.subsonic.SubsonicApiClient
 import com.simpleopen.music.di.IoDispatcher
 import com.simpleopen.music.domain.lyrics.LrcParser
 import com.simpleopen.music.domain.model.LyricsResult
 import com.simpleopen.music.domain.model.LyricsSource
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.ParsedLyrics
 import com.simpleopen.music.domain.model.SidecarWriteResult
 import com.simpleopen.music.domain.model.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,9 +30,9 @@ import javax.inject.Singleton
  * Coordinates the 5-tier lyrics lookup waterfall:
  * 1. Sidecar `.lrc` file (alongside local/downloaded audio)
  * 2. Embedded audio tag (`FLAC` Vorbis comment, `ID3v2 SYLT/USLT`, `Ogg/Opus`, `MP4 ©lyr`)
- * 3. Room `lyrics_cache` table (30-day positive TTL, 24-hour negative TTL)
- * 4. OpenSubsonic `getLyricsBySongId` / legacy `getLyrics` (skipped in Offline-Only mode)
- * 5. Keyless LRCLIB `/api/get` + `/api/search` (skipped in Offline-Only mode)
+ * 3. Room `lyrics_cache` table (configurable refresh interval, default 7-day positive / 24-hour negative TTL)
+ * 4. OpenSubsonic `getLyricsBySongId` / legacy `getLyrics` (respects metadata network policy)
+ * 5. Keyless LRCLIB `/api/get` + `/api/search` (respects metadata network policy)
  */
 @Singleton
 class LyricsRepository internal constructor(
@@ -39,6 +43,8 @@ class LyricsRepository internal constructor(
     private val subsonicApiClient: SubsonicApiClient,
     private val lrclibApiClient: LrclibApiClient,
     private val preferencesRepository: PreferencesRepository,
+    private val networkStateProvider: NetworkStateProvider,
+    private val metadataCacheManager: MetadataCacheManager?,
     private val ioDispatcher: CoroutineDispatcher,
     private val clockMs: () -> Long,
 ) {
@@ -51,6 +57,8 @@ class LyricsRepository internal constructor(
         subsonicApiClient: SubsonicApiClient,
         lrclibApiClient: LrclibApiClient,
         preferencesRepository: PreferencesRepository,
+        networkStateProvider: NetworkStateProvider,
+        metadataCacheManager: MetadataCacheManager,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ) : this(
         sidecarLrcStore = sidecarLrcStore,
@@ -60,6 +68,8 @@ class LyricsRepository internal constructor(
         subsonicApiClient = subsonicApiClient,
         lrclibApiClient = lrclibApiClient,
         preferencesRepository = preferencesRepository,
+        networkStateProvider = networkStateProvider,
+        metadataCacheManager = metadataCacheManager,
         ioDispatcher = ioDispatcher,
         clockMs = System::currentTimeMillis,
     )
@@ -69,16 +79,23 @@ class LyricsRepository internal constructor(
         forceRefresh: Boolean = false,
     ): LyricsResult = withContext(ioDispatcher) {
         val hasLocalFile = !track.localUri.isNullOrBlank() || !track.localPath.isNullOrBlank()
-        val offlineOnly = preferencesRepository.getCurrentPreferences().offlineOnlyMode
+        val prefs = preferencesRepository.getCurrentPreferences()
+        val canFetchRemote = networkStateProvider.canFetchMetadata(prefs.metadataNetworkPolicy)
 
         if (forceRefresh) {
-            if (offlineOnly) {
+            val cached = lyricsCacheDao.getByTrackId(track.id)
+            if (!canFetchRemote) {
+                if (cached != null && cached.source != LyricsSource.NONE) {
+                    return@withContext cached.toLyricsResult(offlineBlocked = true)
+                }
                 return@withContext resolveLocalOnly(track, hasLocalFile, offlineBlocked = true)
             }
-            lyricsCacheDao.deleteByTrackId(track.id)
-            val remote = fetchRemoteAndCache(track)
+            val remote = fetchRemoteAndCache(track, previousCache = cached)
             if (remote != null) {
                 return@withContext remote
+            }
+            if (cached != null && cached.source != LyricsSource.NONE) {
+                return@withContext cached.toLyricsResult(offlineBlocked = false)
             }
             return@withContext resolveLocalOnly(track, hasLocalFile, offlineBlocked = false)
         }
@@ -93,22 +110,29 @@ class LyricsRepository internal constructor(
             if (embedded != null) return@withContext embedded
         }
 
-        // 3. Room cache (positive 30d / negative 24h TTL)
+        // 3. Room cache (configurable positive TTL, 24h negative TTL)
         val cached = lyricsCacheDao.getByTrackId(track.id)
         if (cached != null) {
             val ageMs = (clockMs() - cached.fetchedAtEpochMs).coerceAtLeast(0L)
-            val ttlMs = if (cached.source == LyricsSource.NONE) {
-                NEGATIVE_CACHE_TTL_MS
-            } else {
-                POSITIVE_CACHE_TTL_MS
+            val isManual = prefs.metadataRefreshInterval == MetadataRefreshInterval.MANUAL
+            val positiveTtlMs = prefs.metadataRefreshInterval.days?.let {
+                TimeUnit.DAYS.toMillis(it.toLong())
+            } ?: POSITIVE_CACHE_TTL_MS
+            val isFresh = when {
+                cached.source == LyricsSource.NONE -> ageMs < NEGATIVE_CACHE_TTL_MS
+                isManual -> true
+                else -> ageMs < positiveTtlMs
             }
-            if (ageMs < ttlMs) {
+            if (isFresh) {
                 return@withContext cached.toLyricsResult(offlineBlocked = false)
             }
         }
 
-        // 4. Offline-Only guard: never hit network when enabled
-        if (offlineOnly) {
+        // 4. Metadata network policy guard
+        if (!canFetchRemote) {
+            if (cached != null && cached.source != LyricsSource.NONE) {
+                return@withContext cached.toLyricsResult(offlineBlocked = true)
+            }
             return@withContext LyricsResult(
                 source = LyricsSource.NONE,
                 parsed = ParsedLyrics(lines = emptyList(), isSynced = false),
@@ -117,13 +141,15 @@ class LyricsRepository internal constructor(
             )
         }
 
-        // 5. Subsonic -> 6. LRCLIB -> 7. Optional negative cache
-        fetchRemoteAndCache(track) ?: LyricsResult(
-            source = LyricsSource.NONE,
-            parsed = ParsedLyrics(lines = emptyList(), isSynced = false),
-            rawLrc = null,
-            offlineBlocked = false,
-        )
+        // 5. Subsonic -> 6. LRCLIB -> 7. Optional negative cache (keep non-empty cache if nothing new found)
+        fetchRemoteAndCache(track, previousCache = cached)
+            ?: cached?.takeIf { it.source != LyricsSource.NONE }?.toLyricsResult(offlineBlocked = false)
+            ?: LyricsResult(
+                source = LyricsSource.NONE,
+                parsed = ParsedLyrics(lines = emptyList(), isSynced = false),
+                rawLrc = null,
+                offlineBlocked = false,
+            )
     }
 
     suspend fun exportSidecarLrc(
@@ -212,7 +238,10 @@ class LyricsRepository internal constructor(
         )
     }
 
-    private suspend fun fetchRemoteAndCache(track: Track): LyricsResult? {
+    private suspend fun fetchRemoteAndCache(
+        track: Track,
+        previousCache: LyricsCacheEntity? = null,
+    ): LyricsResult? {
         var anyNetworkError = false
 
         // Subsonic OpenSubsonic structured lyrics -> legacy lyrics
@@ -257,6 +286,7 @@ class LyricsRepository internal constructor(
                                 fetchedAtEpochMs = clockMs(),
                             )
                             lyricsCacheDao.upsert(entity)
+                            metadataCacheManager?.enforceLimitIfNeeded()
                             return LyricsResult(
                                 source = LyricsSource.SUBSONIC,
                                 parsed = parsed,
@@ -294,6 +324,7 @@ class LyricsRepository internal constructor(
                                 fetchedAtEpochMs = clockMs(),
                             )
                             lyricsCacheDao.upsert(entity)
+                            metadataCacheManager?.enforceLimitIfNeeded()
                             return LyricsResult(
                                 source = LyricsSource.SUBSONIC,
                                 parsed = parsed,
@@ -342,6 +373,7 @@ class LyricsRepository internal constructor(
                                 fetchedAtEpochMs = clockMs(),
                             )
                             lyricsCacheDao.upsert(entity)
+                            metadataCacheManager?.enforceLimitIfNeeded()
                             return LyricsResult(
                                 source = LyricsSource.LRCLIB,
                                 parsed = parsed,
@@ -363,6 +395,7 @@ class LyricsRepository internal constructor(
                                 fetchedAtEpochMs = clockMs(),
                             )
                             lyricsCacheDao.upsert(entity)
+                            metadataCacheManager?.enforceLimitIfNeeded()
                             return LyricsResult(
                                 source = LyricsSource.LRCLIB,
                                 parsed = parsed,
@@ -382,6 +415,7 @@ class LyricsRepository internal constructor(
                             fetchedAtEpochMs = clockMs(),
                         )
                         lyricsCacheDao.upsert(entity)
+                        metadataCacheManager?.enforceLimitIfNeeded()
                         return LyricsResult(
                             source = LyricsSource.LRCLIB,
                             parsed = ParsedLyrics(lines = emptyList(), isSynced = false),
@@ -393,19 +427,24 @@ class LyricsRepository internal constructor(
             }
         }
 
-        // Only store a negative cache entry when remote sources responded cleanly with no match.
+        // Only store a negative cache entry when remote sources responded cleanly with no match
+        // and no positive cached lyrics exist; otherwise refresh the existing positive entry's timestamp.
         if (!anyNetworkError) {
-            lyricsCacheDao.upsert(
-                LyricsCacheEntity(
-                    trackId = track.id,
-                    rawLrc = null,
-                    plainLyrics = null,
-                    source = LyricsSource.NONE,
-                    isSynced = false,
-                    isInstrumental = false,
-                    fetchedAtEpochMs = clockMs(),
-                ),
-            )
+            if (previousCache != null && previousCache.source != LyricsSource.NONE) {
+                lyricsCacheDao.upsert(previousCache.copy(fetchedAtEpochMs = clockMs()))
+            } else {
+                lyricsCacheDao.upsert(
+                    LyricsCacheEntity(
+                        trackId = track.id,
+                        rawLrc = null,
+                        plainLyrics = null,
+                        source = LyricsSource.NONE,
+                        isSynced = false,
+                        isInstrumental = false,
+                        fetchedAtEpochMs = clockMs(),
+                    ),
+                )
+            }
         }
         return null
     }

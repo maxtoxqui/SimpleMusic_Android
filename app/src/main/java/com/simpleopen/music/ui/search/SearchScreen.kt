@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
@@ -54,6 +55,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simpleopen.music.R
 import com.simpleopen.music.data.repository.SmartMixRepository
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.components.AlbumCard
@@ -82,7 +84,7 @@ fun SearchScreen(
     val results by viewModel.results.collectAsStateWithLifecycle()
     val quickExplore by viewModel.quickExplore.collectAsStateWithLifecycle()
     val quickMixes by viewModel.quickMixes.collectAsStateWithLifecycle()
-    val offlineOnly by viewModel.offlineOnlyMode.collectAsStateWithLifecycle()
+    val sourceMode by viewModel.sourceMode.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val currentTrackId by viewModel.currentTrackId.collectAsStateWithLifecycle()
     val resources = LocalContext.current.resources
@@ -140,7 +142,8 @@ fun SearchScreen(
             ),
         )
 
-        if (offlineOnly) {
+        if (sourceMode != LibrarySourceMode.BOTH) {
+            val isOffline = sourceMode == LibrarySourceMode.OFFLINE
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,13 +157,19 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudOff,
+                        imageVector = if (isOffline) Icons.Rounded.CloudOff else Icons.Rounded.CloudDone,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = stringResource(R.string.offline_only_active_banner),
+                        text = stringResource(
+                            if (isOffline) {
+                                R.string.search_filtered_offline_banner
+                            } else {
+                                R.string.search_filtered_online_banner
+                            },
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )

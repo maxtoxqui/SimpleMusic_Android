@@ -42,7 +42,7 @@ class ScrobbleSyncWorker @AssistedInject constructor(
                 .build()
             workManager.enqueueUniqueWork(
                 WORK_NAME,
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request,
             )
         }

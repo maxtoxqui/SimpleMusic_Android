@@ -35,4 +35,12 @@ data class Track(
 
     val audioQualityLabel: String
         get() = audioQuality.formatBadge()
+
+    val sourceType: TrackSourceType
+        get() = when {
+            (!localUri.isNullOrBlank() || !localPath.isNullOrBlank()) && !subsonicSongId.isNullOrBlank() ->
+                TrackSourceType.DOWNLOADED_SUBSONIC
+            !localUri.isNullOrBlank() || !localPath.isNullOrBlank() -> TrackSourceType.LOCAL
+            else -> TrackSourceType.ONLINE_SUBSONIC
+        }
 }

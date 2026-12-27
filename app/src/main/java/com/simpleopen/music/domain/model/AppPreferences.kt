@@ -11,7 +11,11 @@ data class AppPreferences(
     val replayGainMode: ReplayGainMode = ReplayGainMode.OFF,
     val audioFocusPolicy: AudioFocusPolicy = AudioFocusPolicy.PAUSE,
     val autoResumeOnBluetooth: Boolean = false,
-    val offlineOnlyMode: Boolean = false,
+    val librarySourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
+    val metadataNetworkPolicy: MetadataNetworkPolicy = MetadataNetworkPolicy.WIFI_ONLY,
+    val metadataRefreshInterval: MetadataRefreshInterval = MetadataRefreshInterval.WEEKLY,
+    val metadataCacheLimitMb: Int = DEFAULT_METADATA_CACHE_LIMIT_MB,
+    val albumGridColumns: Int = DEFAULT_ALBUM_GRID_COLUMNS,
     val wifiStreamQuality: StreamingQuality = StreamingQuality.RAW,
     val cellularStreamQuality: StreamingQuality = StreamingQuality.OPUS_192,
     val streamCacheLimitMb: Int = DEFAULT_STREAM_CACHE_LIMIT_MB,
@@ -25,7 +29,11 @@ data class AppPreferences(
     companion object {
         const val DEFAULT_MIN_DURATION_SECONDS = 30
         const val DEFAULT_STREAM_CACHE_LIMIT_MB = 1024
+        const val DEFAULT_METADATA_CACHE_LIMIT_MB = 250
+        const val DEFAULT_ALBUM_GRID_COLUMNS = 2
         const val MAX_CROSSFADE_SECONDS = 12
         val STREAM_CACHE_LIMIT_OPTIONS_MB = listOf(512, 1024, 2048)
+        val METADATA_CACHE_LIMIT_OPTIONS_MB = listOf(50, 100, 250, 500, 1024, 0)
+        val ALBUM_GRID_COLUMN_OPTIONS = listOf(2, 3, 4)
     }
 }

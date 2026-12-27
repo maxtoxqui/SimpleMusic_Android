@@ -7,14 +7,20 @@ import com.simpleopen.music.audio.PlaybackController
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
+import com.simpleopen.music.data.repository.ListeningStatsRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
-import com.simpleopen.music.data.repository.ScrobbleRepository
+import com.simpleopen.music.domain.folder.FolderTreeBuilder
+import com.simpleopen.music.domain.folder.FolderViewState
 import com.simpleopen.music.domain.model.Album
 import com.simpleopen.music.domain.model.AlbumSortOrder
+import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.Artist
 import com.simpleopen.music.domain.model.ArtistSortOrder
+import com.simpleopen.music.domain.model.LibrarySourceMode
+import com.simpleopen.music.domain.model.LibraryStats
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.ScanState
+import com.simpleopen.music.domain.model.StatsPeriod
 import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.domain.model.TrackSortOrder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,15 +41,18 @@ import javax.inject.Inject
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
+    private val listeningStatsRepository: ListeningStatsRepository,
     private val preferencesRepository: PreferencesRepository,
     private val playlistRepository: PlaylistRepository,
     private val downloadRepository: DownloadRepository,
-    private val scrobbleRepository: ScrobbleRepository,
     private val playbackController: PlaybackController,
 ) : ViewModel() {
 
     private val _artistSort = MutableStateFlow(ArtistSortOrder.NAME_ASC)
     val artistSort: StateFlow<ArtistSortOrder> = _artistSort.asStateFlow()
+
+    private val _albumArtistSort = MutableStateFlow(ArtistSortOrder.NAME_ASC)
+    val albumArtistSort: StateFlow<ArtistSortOrder> = _albumArtistSort.asStateFlow()
 
     private val _albumSort = MutableStateFlow(AlbumSortOrder.TITLE_ASC)
     val albumSort: StateFlow<AlbumSortOrder> = _albumSort.asStateFlow()
@@ -51,35 +60,67 @@ class LibraryViewModel @Inject constructor(
     private val _trackSort = MutableStateFlow(TrackSortOrder.TITLE_ASC)
     val trackSort: StateFlow<TrackSortOrder> = _trackSort.asStateFlow()
 
-    val offlineOnlyMode: StateFlow<Boolean> = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val _currentFolderPath = MutableStateFlow<String?>(null)
+
+    val sourceMode: StateFlow<LibrarySourceMode> = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibrarySourceMode.BOTH)
 
-    val artists: StateFlow<List<Artist>> = combine(_artistSort, offlineOnlyMode) { sort, offlineOnly ->
-        sort to offlineOnly
-    }.flatMapLatest { (sort, offlineOnly) ->
-        libraryRepository.artists(sort = sort, offlineOnly = offlineOnly)
+    val albumGridColumns: StateFlow<Int> = preferencesRepository.preferences
+        .map { it.albumGridColumns }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppPreferences.DEFAULT_ALBUM_GRID_COLUMNS)
+
+    val libraryStats: StateFlow<LibraryStats> = sourceMode
+        .flatMapLatest { mode -> libraryRepository.libraryStats(sourceMode = mode) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryStats())
+
+    val totalListeningMs: StateFlow<Long> = sourceMode
+        .flatMapLatest { mode ->
+            listeningStatsRepository.observeStats(period = StatsPeriod.ALL_TIME, sourceMode = mode, topLimit = 1)
+                .map { it.totalListeningMs }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val artists: StateFlow<List<Artist>> = combine(_artistSort, sourceMode) { sort, mode ->
+        sort to mode
+    }.flatMapLatest { (sort, mode) ->
+        libraryRepository.artists(sort = sort, sourceMode = mode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val albums: StateFlow<List<Album>> = combine(_albumSort, offlineOnlyMode) { sort, offlineOnly ->
-        sort to offlineOnly
-    }.flatMapLatest { (sort, offlineOnly) ->
-        libraryRepository.albums(sort = sort, offlineOnly = offlineOnly)
+    val albumArtists: StateFlow<List<Artist>> = combine(_albumArtistSort, sourceMode) { sort, mode ->
+        sort to mode
+    }.flatMapLatest { (sort, mode) ->
+        libraryRepository.albumArtists(sort = sort, sourceMode = mode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val tracks: StateFlow<List<Track>> = combine(_trackSort, offlineOnlyMode) { sort, offlineOnly ->
-        sort to offlineOnly
-    }.flatMapLatest { (sort, offlineOnly) ->
-        libraryRepository.tracks(sort = sort, offlineOnly = offlineOnly)
+    val albums: StateFlow<List<Album>> = combine(_albumSort, sourceMode) { sort, mode ->
+        sort to mode
+    }.flatMapLatest { (sort, mode) ->
+        libraryRepository.albums(sort = sort, sourceMode = mode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val tracks: StateFlow<List<Track>> = combine(_trackSort, sourceMode) { sort, mode ->
+        sort to mode
+    }.flatMapLatest { (sort, mode) ->
+        libraryRepository.tracks(sort = sort, sourceMode = mode)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val folderViewState: StateFlow<FolderViewState> = combine(tracks, _currentFolderPath) { trackList, path ->
+        FolderTreeBuilder.build(trackList, path)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        FolderTreeBuilder.build(emptyList(), null),
+    )
 
     val playlists: StateFlow<List<Playlist>> = playlistRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val favoritesCount: StateFlow<Int> = offlineOnlyMode
-        .flatMapLatest { offlineOnly ->
-            libraryRepository.favoriteTracks(offlineOnly = offlineOnly).map { it.size }
+    val favoritesCount: StateFlow<Int> = sourceMode
+        .flatMapLatest { mode ->
+            libraryRepository.favoriteTracks(sourceMode = mode).map { it.size }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
@@ -94,6 +135,10 @@ class LibraryViewModel @Inject constructor(
         _artistSort.value = sort
     }
 
+    fun setAlbumArtistSort(sort: ArtistSortOrder) {
+        _albumArtistSort.value = sort
+    }
+
     fun setAlbumSort(sort: AlbumSortOrder) {
         _albumSort.value = sort
     }
@@ -102,13 +147,31 @@ class LibraryViewModel @Inject constructor(
         _trackSort.value = sort
     }
 
-    fun setOfflineOnlyMode(enabled: Boolean) {
+    fun setSourceMode(mode: LibrarySourceMode) {
         viewModelScope.launch {
-            preferencesRepository.setOfflineOnlyMode(enabled)
-            if (!enabled) {
-                scrobbleRepository.scheduleSyncIfNeeded()
-            }
+            preferencesRepository.setLibrarySourceMode(mode)
         }
+    }
+
+    fun setAlbumGridColumns(columns: Int) {
+        viewModelScope.launch {
+            preferencesRepository.setAlbumGridColumns(columns)
+        }
+    }
+
+    fun openFolder(path: String?) {
+        _currentFolderPath.value = path
+    }
+
+    fun navigateFolderUp() {
+        _currentFolderPath.value = FolderTreeBuilder.parentPathOf(folderViewState.value.currentPath)
+    }
+
+    fun playFolder(shuffle: Boolean) {
+        val list = folderViewState.value.recursiveTracks
+        if (list.isEmpty()) return
+        val ordered = if (shuffle) list.shuffled() else list
+        playbackController.playTracks(ordered, 0)
     }
 
     fun triggerScan() {

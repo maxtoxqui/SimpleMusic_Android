@@ -20,14 +20,12 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,16 +33,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +59,10 @@ import androidx.compose.ui.unit.dp
 import com.simpleopen.music.R
 import com.simpleopen.music.domain.model.DownloadStatus
 import com.simpleopen.music.domain.model.Track
+import kotlin.math.abs
+
+private const val SWIPE_POSITIONAL_THRESHOLD = 0.45f
+private const val SWIPE_ARM_FRACTION = 0.45f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,39 +110,64 @@ fun TrackRow(
         return
     }
 
+    var rowWidthPx by remember { mutableIntStateOf(0) }
+    val stateHolder = remember { object { var state: SwipeToDismissBoxState? = null } }
+    val haptic = LocalHapticFeedback.current
+    val latestOnPlayNext by rememberUpdatedState(onPlayNext)
+    val latestOnAddToQueue by rememberUpdatedState(onAddToQueue)
+
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    onPlayNext()
-                    false
+            val offsetPx = runCatching { abs(stateHolder.state?.requireOffset() ?: 0f) }
+                .getOrDefault(0f)
+            val armedAtRelease = rowWidthPx > 0 && offsetPx >= rowWidthPx * SWIPE_ARM_FRACTION
+            if (armedAtRelease) {
+                when (value) {
+                    SwipeToDismissBoxValue.StartToEnd -> latestOnPlayNext()
+                    SwipeToDismissBoxValue.EndToStart -> latestOnAddToQueue()
+                    SwipeToDismissBoxValue.Settled -> Unit
                 }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    onAddToQueue()
-                    false
-                }
-                SwipeToDismissBoxValue.Settled -> false
             }
+            false
         },
-        positionalThreshold = { totalDistance -> totalDistance * 0.25f },
+        positionalThreshold = { totalDistance -> totalDistance * SWIPE_POSITIONAL_THRESHOLD },
     )
+    stateHolder.state = dismissState
+
+    val isArmed by remember(dismissState) {
+        derivedStateOf {
+            val currentOffsetPx = runCatching { abs(dismissState.requireOffset()) }.getOrDefault(0f)
+            rowWidthPx > 0 && currentOffsetPx >= rowWidthPx * SWIPE_ARM_FRACTION
+        }
+    }
+
+    LaunchedEffect(isArmed) {
+        if (isArmed) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
 
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier,
+        modifier = modifier.onSizeChanged { rowWidthPx = it.width },
         backgroundContent = {
             val direction = dismissState.dismissDirection
+            val targetBgColor = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd ->
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isArmed) 1f else 0.45f)
+                SwipeToDismissBoxValue.EndToStart ->
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isArmed) 1f else 0.45f)
+                SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.surface
+            }
             val bgColor by animateColorAsState(
-                targetValue = when (direction) {
-                    SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
-                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.secondaryContainer
-                    SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.surface
-                },
+                targetValue = targetBgColor,
                 label = "swipeBg",
             )
             val contentColor = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.onPrimaryContainer
-                SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.onSecondaryContainer
+                SwipeToDismissBoxValue.StartToEnd ->
+                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (isArmed) 1f else 0.6f)
+                SwipeToDismissBoxValue.EndToStart ->
+                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (isArmed) 1f else 0.6f)
                 SwipeToDismissBoxValue.Settled -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Row(
@@ -157,12 +192,14 @@ fun TrackRow(
                     Text(
                         text = stringResource(R.string.action_play_next),
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isArmed) FontWeight.Bold else FontWeight.Medium,
                         color = contentColor,
                     )
                 } else if (direction == SwipeToDismissBoxValue.EndToStart) {
                     Text(
                         text = stringResource(R.string.action_add_to_queue),
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isArmed) FontWeight.Bold else FontWeight.Medium,
                         color = contentColor,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -312,28 +349,7 @@ private fun TrackRowContent(
                     audioQuality = track.audioQuality,
                     compact = true,
                 )
-                when (track.downloadStatus) {
-                    DownloadStatus.DOWNLOADED -> {
-                        Icon(
-                            imageVector = Icons.Rounded.DownloadDone,
-                            contentDescription = stringResource(R.string.download_status_downloaded),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-
-                    DownloadStatus.DOWNLOADING,
-                    DownloadStatus.QUEUED -> {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.8.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-
-                    DownloadStatus.NONE,
-                    DownloadStatus.FAILED -> Unit
-                }
+                TrackSourceIcon(track = track)
             }
         }
 

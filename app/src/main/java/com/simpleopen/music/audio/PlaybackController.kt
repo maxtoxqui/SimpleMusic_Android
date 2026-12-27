@@ -77,7 +77,9 @@ class PlaybackController @Inject constructor(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             abLoopController.clear()
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            ) {
                 val triggered = sleepTimerManager.onTrackEnded()
                 if (triggered) {
                     mediaController?.pause()
@@ -699,14 +701,19 @@ class PlaybackController @Inject constructor(
         else -> RepeatMode.OFF
     }
 
+    private val persistMutex = Mutex()
+
     private fun persistQueue(tracks: List<Track>, currentIndex: Int, positionMs: Long) {
+        val snapshot = tracks.toList()
         mainScope.launch(Dispatchers.IO) {
-            runCatching {
-                queueRepository.saveQueue(
-                    tracks = tracks,
-                    currentIndex = currentIndex,
-                    positionMs = positionMs.coerceAtLeast(0L),
-                )
+            persistMutex.withLock {
+                runCatching {
+                    queueRepository.saveQueue(
+                        tracks = snapshot,
+                        currentIndex = currentIndex,
+                        positionMs = positionMs.coerceAtLeast(0L),
+                    )
+                }
             }
         }
     }
@@ -717,8 +724,10 @@ class PlaybackController @Inject constructor(
         val index = resolveCurrentIndex(controller)
         val position = controller.currentPosition.coerceAtLeast(0L)
         mainScope.launch(Dispatchers.IO) {
-            runCatching {
-                queueRepository.savePosition(index, position)
+            persistMutex.withLock {
+                runCatching {
+                    queueRepository.savePosition(index, position)
+                }
             }
         }
     }

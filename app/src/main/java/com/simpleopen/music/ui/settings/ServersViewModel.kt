@@ -76,6 +76,9 @@ class ServersViewModel @Inject constructor(
         }
     }
 
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
     fun saveServer(
         editingServerId: Long?,
         name: String,
@@ -86,28 +89,34 @@ class ServersViewModel @Inject constructor(
         useLegacyAuth: Boolean,
         onComplete: (Result<Unit>) -> Unit,
     ) {
+        if (_isSaving.value) return
         viewModelScope.launch {
-            val result = if (editingServerId == null) {
-                serverRepository.addServer(
-                    name = name,
-                    localUrl = localUrl,
-                    remoteUrl = remoteUrl,
-                    username = username,
-                    password = password,
-                    useLegacyAuth = useLegacyAuth,
-                ).map { Unit }
-            } else {
-                serverRepository.updateServer(
-                    id = editingServerId,
-                    name = name,
-                    localUrl = localUrl,
-                    remoteUrl = remoteUrl,
-                    username = username,
-                    newPassword = password.takeIf { it.isNotEmpty() },
-                    useLegacyAuth = useLegacyAuth,
-                )
+            _isSaving.value = true
+            try {
+                val result = if (editingServerId == null) {
+                    serverRepository.addServer(
+                        name = name,
+                        localUrl = localUrl,
+                        remoteUrl = remoteUrl,
+                        username = username,
+                        password = password,
+                        useLegacyAuth = useLegacyAuth,
+                    ).map { Unit }
+                } else {
+                    serverRepository.updateServer(
+                        id = editingServerId,
+                        name = name,
+                        localUrl = localUrl,
+                        remoteUrl = remoteUrl,
+                        username = username,
+                        newPassword = password.takeIf { it.isNotEmpty() },
+                        useLegacyAuth = useLegacyAuth,
+                    )
+                }
+                onComplete(result)
+            } finally {
+                _isSaving.value = false
             }
-            onComplete(result)
         }
     }
 

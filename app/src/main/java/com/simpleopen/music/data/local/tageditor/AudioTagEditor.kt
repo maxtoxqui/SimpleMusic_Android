@@ -116,7 +116,9 @@ class AudioTagEditor @Inject constructor(
             return@withContext TagWriteOutcome.Error("No tracks selected")
         }
 
-        val allEntities = trackDao.getByIds(uniqueIds)
+        val allEntities = uniqueIds.chunked(450).flatMap { chunk ->
+            trackDao.getByIds(chunk)
+        }
         val localTracks = allEntities.filter {
             !it.localUri.isNullOrBlank() || !it.localPath.isNullOrBlank()
         }
@@ -484,13 +486,14 @@ class AudioTagEditor @Inject constructor(
     private fun inferExtension(track: TrackEntity): String {
         val fromPath = track.localPath?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotBlank() }
         if (fromPath != null && fromPath.length <= 5) return fromPath
-        return when (track.codec?.uppercase()) {
+        return when (val codec = track.codec?.trim()?.uppercase()) {
             "FLAC" -> "flac"
             "MP3" -> "mp3"
             "OPUS" -> "opus"
             "OGG" -> "ogg"
             "ALAC", "AAC" -> "m4a"
-            else -> "flac"
+            null, "" -> ""
+            else -> codec.lowercase()
         }
     }
 

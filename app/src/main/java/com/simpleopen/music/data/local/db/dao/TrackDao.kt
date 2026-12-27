@@ -9,49 +9,49 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY normalizedTitle ASC, id ASC")
-    fun observeAllByTitleAsc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY normalizedTitle ASC, id ASC")
+    fun observeAllByTitleAsc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY normalizedTitle DESC, id ASC")
-    fun observeAllByTitleDesc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY normalizedTitle DESC, id ASC")
+    fun observeAllByTitleDesc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY artistName COLLATE NOCASE ASC, albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
-    fun observeAllByArtistAsc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY artistName COLLATE NOCASE ASC, albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
+    fun observeAllByArtistAsc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
-    fun observeAllByAlbumAsc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
+    fun observeAllByAlbumAsc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY COALESCE(year, 0) DESC, albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC")
-    fun observeAllByYearDesc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY COALESCE(year, 0) DESC, albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC")
+    fun observeAllByYearDesc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY dateAddedEpochMs DESC, normalizedTitle ASC")
-    fun observeAllByDateAddedDesc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY dateAddedEpochMs DESC, normalizedTitle ASC")
+    fun observeAllByDateAddedDesc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY durationMs DESC, normalizedTitle ASC")
-    fun observeAllByDurationDesc(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY durationMs DESC, normalizedTitle ASC")
+    fun observeAllByDurationDesc(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE albumId = :albumId AND (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
-    fun observeByAlbum(albumId: Long, offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE albumId = :albumId AND (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
+    fun observeByAlbum(albumId: Long, sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
     suspend fun getByAlbum(albumId: Long): List<TrackEntity>
 
-    @Query("SELECT * FROM tracks WHERE artistId = :artistId AND (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
-    fun observeByArtist(artistId: Long, offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (artistId = :artistId OR albumId IN (SELECT id FROM albums WHERE artistId = :artistId)) AND (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
+    fun observeByArtist(artistId: Long, sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE isFavorite = 1 AND (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY normalizedTitle ASC")
-    fun observeFavorites(offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE isFavorite = 1 AND (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY normalizedTitle ASC")
+    fun observeFavorites(sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE isFavorite = 1")
     suspend fun getFavorites(): List<TrackEntity>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY dateAddedEpochMs DESC, id DESC LIMIT :limit")
-    fun observeRecentlyAdded(limit: Int, offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY dateAddedEpochMs DESC, id DESC LIMIT :limit")
+    fun observeRecentlyAdded(limit: Int, sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
     @Query(
         """
         SELECT * FROM tracks
-        WHERE (:offlineOnly = 0 OR localUri IS NOT NULL)
+        WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL))
           AND (
               title LIKE '%' || :query || '%'
               OR normalizedTitle LIKE '%' || :query || '%'
@@ -63,7 +63,7 @@ interface TrackDao {
         ORDER BY normalizedTitle ASC
         """,
     )
-    fun search(query: String, offlineOnly: Boolean = false): Flow<List<TrackEntity>>
+    fun search(query: String, sourceMode: String = "BOTH"): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE id = :trackId")
     fun observeById(trackId: Long): Flow<TrackEntity?>
@@ -80,20 +80,20 @@ interface TrackDao {
     @Query("SELECT * FROM tracks")
     suspend fun getAllTracks(): List<TrackEntity>
 
-    @Query("SELECT * FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL)")
-    suspend fun getTracks(offlineOnly: Boolean = false): List<TrackEntity>
+    @Query("SELECT * FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL))")
+    suspend fun getTracks(sourceMode: String = "BOTH"): List<TrackEntity>
 
-    @Query("SELECT * FROM tracks WHERE artistId = :artistId AND (:offlineOnly = 0 OR localUri IS NOT NULL) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
-    suspend fun getByArtist(artistId: Long, offlineOnly: Boolean = false): List<TrackEntity>
+    @Query("SELECT * FROM tracks WHERE (artistId = :artistId OR albumId IN (SELECT id FROM albums WHERE artistId = :artistId)) AND (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL)) ORDER BY albumTitle COLLATE NOCASE ASC, COALESCE(discNumber, 1) ASC, COALESCE(trackNumber, 0) ASC, normalizedTitle ASC")
+    suspend fun getByArtist(artistId: Long, sourceMode: String = "BOTH"): List<TrackEntity>
 
-    @Query("SELECT * FROM tracks WHERE subsonicServerId = :serverId AND subsonicSongId IN (:songIds) AND (:offlineOnly = 0 OR localUri IS NOT NULL)")
-    suspend fun getBySubsonicIds(serverId: Long, songIds: List<String>, offlineOnly: Boolean = false): List<TrackEntity>
+    @Query("SELECT * FROM tracks WHERE subsonicServerId = :serverId AND subsonicSongId IN (:songIds) AND (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL))")
+    suspend fun getBySubsonicIds(serverId: Long, songIds: List<String>, sourceMode: String = "BOTH"): List<TrackEntity>
 
-    @Query("SELECT COUNT(*) FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL)")
-    fun observeTrackCount(offlineOnly: Boolean = false): Flow<Int>
+    @Query("SELECT COUNT(*) FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL))")
+    fun observeTrackCount(sourceMode: String = "BOTH"): Flow<Int>
 
-    @Query("SELECT COALESCE(SUM(durationMs), 0) FROM tracks WHERE (:offlineOnly = 0 OR localUri IS NOT NULL)")
-    fun observeTotalDurationMs(offlineOnly: Boolean = false): Flow<Long>
+    @Query("SELECT COALESCE(SUM(durationMs), 0) FROM tracks WHERE (:sourceMode = 'BOTH' OR (:sourceMode = 'OFFLINE' AND localUri IS NOT NULL) OR (:sourceMode = 'ONLINE' AND subsonicSongId IS NOT NULL))")
+    fun observeTotalDurationMs(sourceMode: String = "BOTH"): Flow<Long>
 
     @Upsert
     suspend fun upsert(track: TrackEntity)
@@ -112,6 +112,9 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE subsonicSongId IS NULL")
     suspend fun deleteAllLocalTracks()
+
+    @Query("UPDATE tracks SET localUri = NULL, localPath = NULL WHERE id IN (:ids)")
+    suspend fun clearLocalFileForTracks(ids: List<Long>)
 
     // --- M2 Subsonic & Offline Download Helpers ---
 

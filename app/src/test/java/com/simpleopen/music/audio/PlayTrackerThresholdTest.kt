@@ -128,4 +128,31 @@ class PlayTrackerThresholdTest {
         assertNotNull(secondQualified)
         assertEquals(2L, secondQualified!!.sessionId)
     }
+
+    @Test
+    fun replayAfterTrackEnded_clearsSessionAndCanRestart() {
+        var now = 0L
+        val tracker = PlayTracker(clockMs = { now })
+        tracker.onTrackChanged(trackId = 50L, durationMs = 20_000L, isPlaying = true)
+        org.junit.Assert.assertTrue(tracker.hasActiveSession)
+
+        repeat(2) {
+            now += 5_000L
+            tracker.onTick()
+        }
+        now += 5_000L
+        val firstEnd = tracker.onTrackEnded()
+        assertEquals(15_000L, firstEnd.durationUpdate?.durationPlayedMs)
+        org.junit.Assert.assertFalse(tracker.hasActiveSession)
+
+        tracker.onTrackChanged(trackId = 50L, durationMs = 20_000L, isPlaying = true, forceNewSession = true)
+        org.junit.Assert.assertTrue(tracker.hasActiveSession)
+        now += 5_000L
+        assertNull(tracker.onTick().qualifiedPlay)
+        now += 5_000L
+        val secondPlay = tracker.onTick().qualifiedPlay
+        assertNotNull(secondPlay)
+        assertEquals(50L, secondPlay!!.trackId)
+        assertEquals(2L, secondPlay.sessionId)
+    }
 }

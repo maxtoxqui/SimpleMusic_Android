@@ -221,13 +221,17 @@ interface PlaylistDao {
         SELECT tracks.* FROM tracks
         INNER JOIN playlist_tracks ON tracks.id = playlist_tracks.trackId
         WHERE playlist_tracks.playlistId = :playlistId
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         ORDER BY playlist_tracks.position ASC, playlist_tracks.id ASC
         """,
     )
     fun observePlaylistTracks(
         playlistId: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
     ): Flow<List<TrackEntity>>
 
     @Query(
@@ -235,13 +239,17 @@ interface PlaylistDao {
         SELECT tracks.* FROM tracks
         INNER JOIN playlist_tracks ON tracks.id = playlist_tracks.trackId
         WHERE playlist_tracks.playlistId = :playlistId
-          AND (:offlineOnly = 0 OR tracks.localUri IS NOT NULL)
+          AND (
+              :sourceMode = 'BOTH'
+              OR (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
+              OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
+          )
         ORDER BY playlist_tracks.position ASC, playlist_tracks.id ASC
         """,
     )
     suspend fun getPlaylistTracks(
         playlistId: Long,
-        offlineOnly: Boolean = false,
+        sourceMode: String = "BOTH",
     ): List<TrackEntity>
 
     @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC, id ASC")
