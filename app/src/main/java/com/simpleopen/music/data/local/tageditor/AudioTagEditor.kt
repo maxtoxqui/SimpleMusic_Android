@@ -486,13 +486,14 @@ class AudioTagEditor @Inject constructor(
     private fun inferExtension(track: TrackEntity): String {
         val fromPath = track.localPath?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.isNotBlank() }
         if (fromPath != null && fromPath.length <= 5) return fromPath
-        return when (track.codec?.uppercase()) {
+        return when (val codec = track.codec?.trim()?.uppercase()) {
             "FLAC" -> "flac"
             "MP3" -> "mp3"
             "OPUS" -> "opus"
             "OGG" -> "ogg"
             "ALAC", "AAC" -> "m4a"
-            else -> "flac"
+            null, "" -> ""
+            else -> codec.lowercase()
         }
     }
 

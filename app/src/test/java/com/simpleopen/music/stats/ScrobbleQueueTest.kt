@@ -207,4 +207,43 @@ class ScrobbleQueueTest {
         assertEquals(0, res2.remaining)
         coVerify(exactly = 1) { apiClient.scrobble(server, "song-1", 1_000L, true) }
     }
+
+    @Test
+    fun flushPendingScrobbles_skipsInactiveServerWithoutDeleting() = runTest(testDispatcher) {
+        val pendingDao = mockk<PendingScrobbleDao>(relaxed = true)
+        val serverDao = mockk<ServerDao>()
+        val apiClient = mockk<SubsonicApiClient>(relaxed = true)
+        val prefs = mockk<PreferencesRepository>()
+
+        val inactiveServer = ServerEntity(
+            id = 9L,
+            name = "Disabled",
+            remoteUrl = "https://disabled.test",
+            username = "u",
+            isActive = false,
+        )
+        val pending = PendingScrobbleEntity(
+            id = 1L,
+            trackId = 10L,
+            serverId = 9L,
+            subsonicSongId = "song-9",
+            playedAtEpochMs = 1_000L,
+        )
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences()
+        coEvery { pendingDao.getAll() } returns listOf(pending)
+        coEvery { pendingDao.count() } returns 1
+        coEvery { serverDao.getById(9L) } returns inactiveServer
+
+        val result = buildRepository(
+            pendingScrobbleDao = pendingDao,
+            serverDao = serverDao,
+            subsonicApiClient = apiClient,
+            preferencesRepository = prefs,
+        ).flushPendingScrobbles()
+
+        assertEquals(0, result.flushed)
+        assertEquals(1, result.remaining)
+        coVerify(exactly = 0) { apiClient.scrobble(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { pendingDao.deleteById(1L) }
+    }
 }

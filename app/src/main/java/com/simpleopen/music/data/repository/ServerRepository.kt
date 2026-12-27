@@ -388,12 +388,25 @@ class ServerRepository @Inject constructor(
                     }
                 }.awaitAll()
             }
+            var firstArtistError: Throwable? = null
+            var artistSuccessCount = 0
             for (artistResult in artistResults) {
-                artistResult.getOrThrow().forEach { album ->
-                    if (album.id.isNotBlank()) {
-                        albumIds.add(album.id)
-                    }
-                }
+                artistResult.fold(
+                    onSuccess = { albums ->
+                        artistSuccessCount++
+                        albums.forEach { album ->
+                            if (album.id.isNotBlank()) {
+                                albumIds.add(album.id)
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        if (firstArtistError == null) firstArtistError = err
+                    },
+                )
+            }
+            if (artists.isNotEmpty() && artistSuccessCount == 0 && firstArtistError != null) {
+                throw firstArtistError
             }
 
             val albumResults = coroutineScope {
@@ -405,7 +418,19 @@ class ServerRepository @Inject constructor(
                     }
                 }.awaitAll()
             }
-            val albumDetails = albumResults.map { it.getOrThrow() }
+            var firstAlbumError: Throwable? = null
+            val albumDetails = ArrayList<com.simpleopen.music.data.remote.subsonic.SubsonicAlbumDetail>(albumResults.size)
+            for (albumResult in albumResults) {
+                albumResult.fold(
+                    onSuccess = { albumDetails += it },
+                    onFailure = { err ->
+                        if (firstAlbumError == null) firstAlbumError = err
+                    },
+                )
+            }
+            if (albumIds.isNotEmpty() && albumDetails.isEmpty() && firstAlbumError != null) {
+                throw firstAlbumError
+            }
 
             val nowMs = System.currentTimeMillis()
             val incomingTracks = ArrayList<TrackEntity>()
