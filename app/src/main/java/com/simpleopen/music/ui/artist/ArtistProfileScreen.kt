@@ -67,6 +67,7 @@ import com.simpleopen.music.R
 import com.simpleopen.music.data.repository.SmartMixRepository
 import com.simpleopen.music.domain.model.ArtistBioSource
 import com.simpleopen.music.domain.model.ArtistProfileData
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.PersonalStatsWindow
 import com.simpleopen.music.domain.model.PersonalTopTrack
 import com.simpleopen.music.domain.model.ResolvedCommunityTrack
@@ -193,13 +194,14 @@ fun ArtistProfileScreen(
                             textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val isFiltered = uiState.sourceMode != LibrarySourceMode.BOTH
                         val albumsLabel = stringResource(
                             R.string.albums_count,
-                            if (uiState.offlineOnlyMode) albums.size else albums.size.coerceAtLeast(artist.albumCount),
+                            if (isFiltered) albums.size else albums.size.coerceAtLeast(artist.albumCount),
                         )
                         val songsLabel = stringResource(
                             R.string.tracks_count,
-                            if (uiState.offlineOnlyMode) tracks.size else tracks.size.coerceAtLeast(artist.trackCount),
+                            if (isFiltered) tracks.size else tracks.size.coerceAtLeast(artist.trackCount),
                         )
                         Text(
                             text = "$albumsLabel · $songsLabel",

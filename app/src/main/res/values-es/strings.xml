@@ -379,7 +379,7 @@
     <string name="lyrics_loading">Cargando letras…</string>
     <string name="lyrics_not_found">No se encontraron letras</string>
     <string name="lyrics_not_found_subtitle">Intenta buscar en línea de nuevo o añade un archivo .lrc junto a esta canción</string>
-    <string name="lyrics_offline_unavailable">El modo solo sin conexión está activado. Solo se muestran archivos .lrc locales, etiquetas incrustadas y letras en caché.</string>
+    <string name="lyrics_offline_unavailable">La descarga de metadatos en línea está pausada por tu política de red en Ajustes. Los archivos .lrc locales, etiquetas incrustadas y letras en caché siguen visibles.</string>
     <string name="lyrics_instrumental">Instrumental</string>
     <string name="lyrics_instrumental_subtitle">Esta pista no tiene letra vocal</string>
     <string name="lyrics_unsynced_badge">Sin sincronizar</string>
@@ -406,7 +406,7 @@
     <string name="artist_bio_source_lastfm">Last.fm</string>
     <string name="artist_bio_cached">En caché</string>
     <string name="artist_bio_loading">Cargando perfil del artista…</string>
-    <string name="artist_bio_offline_note">El modo solo sin conexión está activado. Mostrando información en caché si está disponible.</string>
+    <string name="artist_bio_offline_note">La descarga de metadatos en línea está pausada por tu política de red en Ajustes. Se muestra la información en caché si está disponible.</string>
     <string name="artist_refresh_profile_cd">Actualizar perfil del artista</string>
     <string name="artist_personal_popular_header">Tus más escuchadas</string>
     <string name="artist_window_all_time">Histórico</string>
@@ -427,7 +427,7 @@
     <string name="artist_active_present">presente</string>
 
     <!-- M4: Settings Artist Metadata -->
-    <string name="settings_section_metadata">Metadatos de artistas</string>
+    <string name="settings_section_metadata">Metadatos en línea y caché</string>
     <string name="settings_metadata_keyless_note">Las biografías y listas de popularidad se obtienen automáticamente de MusicBrainz, Wikipedia y ListenBrainz sin necesidad de clave API.</string>
     <string name="settings_lastfm_api_key">Clave API de Last.fm (opcional)</string>
     <string name="settings_lastfm_api_key_configured">Configurada (cifrada)</string>
@@ -459,7 +459,7 @@
     <string name="stats_pending_scrobbles">%1$d scrobbles pendientes</string>
     <string name="stats_sync_scrobbles">Sincronizar</string>
     <string name="stats_scrobbles_synced">Se sincronizaron %1$d scrobbles</string>
-    <string name="stats_scrobbles_offline_skipped">El modo solo sin conexión está activado. Los scrobbles se sincronizarán al volver en línea.</string>
+    <string name="stats_scrobbles_offline_skipped">No se pudieron sincronizar los scrobbles ahora. Se reintentará al tener conexión.</string>
     <string name="stats_card_title">Tu escucha</string>
     <string name="stats_top_artist_label">Artista principal: %1$s</string>
     <string name="stats_top_song_label">Canción principal: %1$s</string>
@@ -487,7 +487,7 @@
     <string name="mix_saved_playlist_toast">Mezcla guardada como \"%1$s\"</string>
     <string name="mix_refresh_cd">Actualizar mezcla</string>
     <string name="mix_empty_title">Aún no hay canciones para esta mezcla</string>
-    <string name="mix_empty_subtitle">Prueba desactivar el modo solo sin conexión o escuchar más canciones para llenar esta mezcla.</string>
+    <string name="mix_empty_subtitle">Prueba cambiar el modo de origen o escuchar más canciones para llenar esta mezcla.</string>
     <string name="mix_save_dialog_title">Guardar mezcla como lista</string>
     <string name="mix_save_dialog_placeholder">Nombre de la lista</string>
     <string name="artist_action_radio">Radio del artista</string>
@@ -568,5 +568,72 @@
     <string name="widget_description">Controla Simple Music y consulta la pista actual desde la pantalla de inicio.</string>
     <string name="widget_idle_title">Simple Music</string>
     <string name="widget_idle_subtitle">Toca para abrir el reproductor</string>
+
+    <!-- UX Redesign: Source Mode & Per-Track Icons -->
+    <string name="source_mode_offline">Sin conexión</string>
+    <string name="source_mode_both">Ambos</string>
+    <string name="source_mode_online">En línea</string>
+    <string name="track_source_local">Archivo local</string>
+    <string name="track_source_downloaded">Descargada de Subsonic</string>
+    <string name="track_source_online">Transmisión en línea (Subsonic)</string>
+    <string name="search_filtered_offline_banner">Modo sin conexión — mostrando música local y descargada</string>
+    <string name="search_filtered_online_banner">Modo en línea — mostrando música del servidor Subsonic</string>
+
+    <!-- UX Redesign: Navigation & Empty States -->
+    <string name="nav_playing">Reprod.</string>
+    <string name="nav_queue">Cola</string>
+    <string name="action_browse_library">Explorar biblioteca</string>
+    <string name="home_empty_online_title">No hay canciones de Subsonic</string>
+    <string name="home_empty_online_subtitle">Conecta y sincroniza un servidor Subsonic en Ajustes, o cambia a Ambos o Sin conexión.</string>
+
+    <!-- UX Redesign: Library & Folders -->
+    <string name="library_tab_album_artists">Artistas del álbum</string>
+    <string name="library_empty_album_artists">No se encontraron artistas del álbum</string>
+    <string name="library_tab_folders">Carpetas</string>
+    <string name="library_stats_compact">%1$d canciones · %2$d álbumes · %3$d artistas</string>
+    <string name="library_listening_time_link">%1$s escuchados</string>
+    <string name="library_album_grid_cd">Columnas de la cuadrícula de álbumes</string>
+    <plurals name="library_album_columns">
+        <item quantity="one">%d columna</item>
+        <item quantity="many">%d columnas</item>
+        <item quantity="other">%d columnas</item>
+    </plurals>
+    <string name="folders_root">Todas las carpetas</string>
+    <string name="folders_play_all">Reproducir carpeta</string>
+    <string name="folders_shuffle_all">Aleatorio</string>
+    <string name="folders_empty">No se encontraron carpetas locales ni descargadas</string>
+    <string name="folders_empty_online">La exploración por carpetas está disponible en modo Sin conexión o Ambos.</string>
+    <plurals name="folders_track_count">
+        <item quantity="one">%d canción</item>
+        <item quantity="many">%d canciones</item>
+        <item quantity="other">%d canciones</item>
+    </plurals>
+    <plurals name="folders_subfolder_count">
+        <item quantity="one">%d carpeta</item>
+        <item quantity="many">%d carpetas</item>
+        <item quantity="other">%d carpetas</item>
+    </plurals>
+
+    <!-- UX Redesign: Metadata Network Policy, Cache & Folder Filter Feedback -->
+    <string name="settings_folder_filter_rescan_started">Filtro de carpetas actualizado. Reescaneando biblioteca…</string>
+    <string name="settings_metadata_network_policy">Descarga de metadatos en línea</string>
+    <string name="settings_metadata_network_policy_subtitle">Aplica a biografías, canciones populares, fotos de artistas y letras en línea</string>
+    <string name="settings_metadata_policy_always">Siempre</string>
+    <string name="settings_metadata_policy_wifi">Solo Wi-Fi</string>
+    <string name="settings_metadata_policy_never">Nunca</string>
+    <string name="settings_metadata_refresh_interval">Intervalo de actualización automática</string>
+    <string name="settings_metadata_refresh_interval_subtitle">Con qué frecuencia se buscan cambios en metadatos en caché</string>
+    <string name="settings_metadata_interval_daily">Diario</string>
+    <string name="settings_metadata_interval_weekly">Semanal</string>
+    <string name="settings_metadata_interval_biweekly">Quincenal</string>
+    <string name="settings_metadata_interval_monthly">Mensual</string>
+    <string name="settings_metadata_interval_manual">Solo manual</string>
+    <string name="settings_metadata_cache_limit">Límite de caché de metadatos e imágenes</string>
+    <string name="settings_metadata_cache_limit_subtitle">Límite combinado para biografías, letras, fotos y portadas en caché</string>
+    <string name="settings_metadata_cache_mb">%1$d MB</string>
+    <string name="settings_metadata_cache_unlimited">Sin límite</string>
+    <string name="settings_metadata_cache_used">En uso: %1$s</string>
+    <string name="settings_metadata_clear_cache">Limpiar caché</string>
+    <string name="settings_metadata_cache_cleared">Caché de metadatos e imágenes limpiada</string>
 </resources>
 

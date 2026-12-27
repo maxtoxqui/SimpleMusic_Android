@@ -9,6 +9,7 @@ import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
 import com.simpleopen.music.data.repository.SmartMixRepository
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.QuickExploreData
 import com.simpleopen.music.domain.model.SearchResults
@@ -59,20 +60,20 @@ class SearchViewModel @Inject constructor(
     private val _filter = MutableStateFlow(SearchFilter.ALL)
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
-    val offlineOnlyMode: StateFlow<Boolean> = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    val sourceMode: StateFlow<LibrarySourceMode> = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibrarySourceMode.BOTH)
 
     val results: StateFlow<SearchResults> = combine(
         _query.debounce(150L),
-        offlineOnlyMode,
-    ) { q, offlineOnly -> q to offlineOnly }
-        .flatMapLatest { (q, offlineOnly) ->
+        sourceMode,
+    ) { q, mode -> q to mode }
+        .flatMapLatest { (q, mode) ->
             if (q.isBlank()) {
                 flowOf(SearchResults())
             } else {
-                libraryRepository.search(q, offlineOnly = offlineOnly)
+                libraryRepository.search(q, sourceMode = mode)
             }
         }
         .stateIn(
@@ -81,17 +82,17 @@ class SearchViewModel @Inject constructor(
             initialValue = SearchResults(),
         )
 
-    private val scopedTrackCountFlow = offlineOnlyMode.flatMapLatest { offlineOnly ->
-        libraryRepository.libraryStats(offlineOnly = offlineOnly)
-            .map { offlineOnly to it.trackCount }
+    private val scopedTrackCountFlow = sourceMode.flatMapLatest { mode ->
+        libraryRepository.libraryStats(sourceMode = mode)
+            .map { mode to it.trackCount }
             .distinctUntilChanged()
     }
 
     val quickExplore: StateFlow<QuickExploreData> = scopedTrackCountFlow
-        .flatMapLatest { (offlineOnly, _) ->
+        .flatMapLatest { (mode, _) ->
             flow {
                 val data = try {
-                    smartMixRepository.discoverQuickExplore(offlineOnly)
+                    smartMixRepository.discoverQuickExplore(mode)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {
@@ -105,11 +106,11 @@ class SearchViewModel @Inject constructor(
     val quickMixes: StateFlow<List<SmartMix>> = combine(
         scopedTrackCountFlow,
         playEventDao.observePlayEventCount().distinctUntilChanged(),
-    ) { (offlineOnly, _), _ -> offlineOnly }
-        .flatMapLatest { offlineOnly ->
+    ) { (mode, _), _ -> mode }
+        .flatMapLatest { mode ->
             flow {
                 val mixes = try {
-                    smartMixRepository.buildHomeMixes(offlineOnly).take(6)
+                    smartMixRepository.buildHomeMixes(mode).take(6)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {

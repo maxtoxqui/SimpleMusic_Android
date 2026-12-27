@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,8 +29,8 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -40,6 +39,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,15 +70,17 @@ import com.simpleopen.music.domain.model.SidecarWriteResult
 import com.simpleopen.music.ui.components.ArtworkFallbackType
 import com.simpleopen.music.ui.components.ArtworkImage
 import com.simpleopen.music.ui.components.AudioQualityBadge
+import com.simpleopen.music.ui.components.TrackSourceIcon
 import com.simpleopen.music.ui.components.formatCountdown
 import com.simpleopen.music.ui.components.formatDuration
 import com.simpleopen.music.ui.components.formatRemainingDuration
 
 @Composable
-fun NowPlayingSheet(
+fun NowPlayingScreen(
     playbackState: PlaybackState,
     lyricsUiState: LyricsUiState,
-    onCollapse: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onBrowseLibrary: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipPrevious: () -> Unit,
@@ -86,11 +88,6 @@ fun NowPlayingSheet(
     onToggleShuffle: () -> Unit,
     onCycleRepeatMode: () -> Unit,
     onToggleFavorite: (Long) -> Unit,
-    onSelectQueueIndex: (Int) -> Unit,
-    onMoveQueueItem: (Int, Int) -> Unit,
-    onRemoveQueueItem: (Int) -> Unit,
-    onClearQueue: () -> Unit,
-    onSaveQueueAsPlaylist: (name: String, description: String?) -> Unit,
     onSetSleepTimerMinutes: (Int) -> Unit,
     onSetSleepTimerEndOfTrack: () -> Unit,
     onCancelSleepTimer: () -> Unit,
@@ -111,16 +108,11 @@ fun NowPlayingSheet(
     modifier: Modifier = Modifier,
 ) {
     var showLyrics by rememberSaveable { mutableStateOf(false) }
-    var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showControlsSheet by remember { mutableStateOf(false) }
 
-    BackHandler {
-        if (showLyrics) {
-            showLyrics = false
-        } else {
-            onCollapse()
-        }
+    BackHandler(enabled = showLyrics) {
+        showLyrics = false
     }
 
     val resources = LocalContext.current.resources
@@ -179,28 +171,20 @@ fun NowPlayingSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top bar
+            // Compact top action row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onCollapse) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.player_collapse_cd),
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
                 Text(
                     text = stringResource(
                         if (showLyrics) R.string.lyrics_title else R.string.player_now_playing,
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -241,11 +225,25 @@ fun NowPlayingSheet(
                         .weight(1f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.player_no_track_loaded),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.player_no_track_loaded),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onBrowseLibrary) {
+                            Text(stringResource(R.string.action_browse_library))
+                        }
+                    }
                 }
             } else if (showLyrics) {
                 // Non-scrollable container so SyncedLyricsView's LazyColumn never nests in verticalScroll.
@@ -435,7 +433,6 @@ fun NowPlayingSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable {
-                                onCollapse()
                                 onGoToArtist(track.artistId)
                             },
                         )
@@ -446,7 +443,6 @@ fun NowPlayingSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable {
-                                onCollapse()
                                 onGoToAlbum(track.albumId)
                             },
                         )
@@ -477,7 +473,7 @@ fun NowPlayingSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Audio quality badge + A-B loop indicator
+                // Audio quality badge + source icon + A-B loop indicator
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -487,6 +483,7 @@ fun NowPlayingSheet(
                         audioQuality = track.audioQuality,
                         compact = false,
                     )
+                    TrackSourceIcon(track = track, size = 16.dp)
                     if (playbackState.abLoop.isEnabled && playbackState.abLoop.isValid) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -656,7 +653,7 @@ fun NowPlayingSheet(
                         label = stringResource(R.string.player_queue),
                         badge = playbackState.queue.size.takeIf { it > 0 }?.toString(),
                         isActive = false,
-                        onClick = { showQueueSheet = true },
+                        onClick = onOpenQueue,
                         modifier = Modifier.weight(1f),
                     )
                     PlayerUtilityChip(
@@ -681,19 +678,6 @@ fun NowPlayingSheet(
                 }
             }
         }
-    }
-
-    if (showQueueSheet) {
-        QueueSheet(
-            queue = playbackState.queue,
-            currentIndex = playbackState.currentIndex,
-            onDismiss = { showQueueSheet = false },
-            onSelectIndex = onSelectQueueIndex,
-            onMoveItem = onMoveQueueItem,
-            onRemoveItem = onRemoveQueueItem,
-            onClearQueue = onClearQueue,
-            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
-        )
     }
 
     if (showSleepTimerSheet) {

@@ -9,15 +9,12 @@ import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.ListeningStatsRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
-import com.simpleopen.music.data.repository.ScrobbleRepository
 import com.simpleopen.music.data.repository.SmartMixRepository
 import com.simpleopen.music.domain.model.Album
-import com.simpleopen.music.domain.model.LibraryStats
-import com.simpleopen.music.domain.model.ListeningStatsSummary
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.ScanState
 import com.simpleopen.music.domain.model.SmartMix
-import com.simpleopen.music.domain.model.StatsPeriod
 import com.simpleopen.music.domain.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -35,34 +32,27 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class HomeUiState(
-    val stats: LibraryStats = LibraryStats(),
-    val selectedStatsPeriod: StatsPeriod = StatsPeriod.WEEKLY,
-    val listeningStats: ListeningStatsSummary = ListeningStatsSummary(period = StatsPeriod.WEEKLY),
     val smartMixes: List<SmartMix> = emptyList(),
     val recentlyPlayedTracks: List<Track> = emptyList(),
     val recentlyAddedAlbums: List<Album> = emptyList(),
     val recentlyAddedTracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
-    val pendingScrobbleCount: Int = 0,
     val scanState: ScanState = ScanState.Idle,
-    val currentTrack: Track? = null,
-    val isPlaying: Boolean = false,
-    val offlineOnlyMode: Boolean = false,
-)
+    val currentTrackId: Long? = null,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
+) {
+    val isEmpty: Boolean
+        get() = smartMixes.isEmpty() &&
+            recentlyPlayedTracks.isEmpty() &&
+            recentlyAddedAlbums.isEmpty() &&
+            recentlyAddedTracks.isEmpty()
+}
 
 private data class HomeLibraryData(
-    val stats: LibraryStats,
     val recentAlbums: List<Album>,
     val recentTracks: List<Track>,
     val playlists: List<Playlist>,
     val scanState: ScanState,
-)
-
-private data class HomePersonalData(
-    val listeningStats: ListeningStatsSummary,
-    val smartMixes: List<SmartMix>,
-    val recentlyPlayed: List<Track>,
-    val pendingScrobbleCount: Int,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -73,54 +63,44 @@ class HomeViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
     private val listeningStatsRepository: ListeningStatsRepository,
     private val smartMixRepository: SmartMixRepository,
-    private val scrobbleRepository: ScrobbleRepository,
     playEventDao: PlayEventDao,
     private val preferencesRepository: PreferencesRepository,
     private val playbackController: PlaybackController,
 ) : ViewModel() {
 
-    private val selectedStatsPeriodFlow = MutableStateFlow(StatsPeriod.WEEKLY)
     private val mixRefreshSeedFlow = MutableStateFlow(SmartMixRepository.defaultDailySeed())
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
-    private val statsFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.libraryStats(offlineOnly = offlineOnly)
+    private val recentAlbumsFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.recentlyAddedAlbums(limit = 12, sourceMode = mode)
     }
 
-    private val recentAlbumsFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.recentlyAddedAlbums(limit = 12, offlineOnly = offlineOnly)
+    private val recentTracksFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.recentlyAddedTracks(limit = 10, sourceMode = mode)
     }
 
-    private val recentTracksFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.recentlyAddedTracks(limit = 15, offlineOnly = offlineOnly)
+    private val recentlyPlayedFlow = sourceModeFlow.flatMapLatest { mode ->
+        listeningStatsRepository.observeRecentlyPlayed(sourceMode = mode, limit = 10)
     }
 
-    private val listeningStatsFlow = combine(
-        selectedStatsPeriodFlow,
-        offlineOnlyFlow,
-    ) { period, offlineOnly -> period to offlineOnly }
-        .flatMapLatest { (period, offlineOnly) ->
-            listeningStatsRepository.observeStats(period = period, offlineOnly = offlineOnly, topLimit = 5)
-        }
-
-    private val recentlyPlayedFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        listeningStatsRepository.observeRecentlyPlayed(offlineOnly = offlineOnly, limit = 10)
+    private val trackCountFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.libraryStats(sourceMode = mode).map { it.trackCount }.distinctUntilChanged()
     }
 
     private val smartMixesFlow = combine(
-        offlineOnlyFlow,
+        sourceModeFlow,
         mixRefreshSeedFlow,
         playEventDao.observePlayEventCount().distinctUntilChanged(),
-        statsFlow.map { it.trackCount }.distinctUntilChanged(),
-    ) { offlineOnly, seed, playCount, trackCount ->
-        MixRequest(offlineOnly = offlineOnly, seed = seed, playCount = playCount, trackCount = trackCount)
+        trackCountFlow,
+    ) { mode, seed, playCount, trackCount ->
+        MixRequest(sourceMode = mode, seed = seed, playCount = playCount, trackCount = trackCount)
     }.flatMapLatest { req ->
         flow {
             val mixes = try {
-                smartMixRepository.buildHomeMixes(offlineOnly = req.offlineOnly, seed = req.seed)
+                smartMixRepository.buildHomeMixes(sourceMode = req.sourceMode, seed = req.seed)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -130,19 +110,17 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private val playbackSummary = playbackController.playbackState
-        .map { it.currentTrack to it.isPlaying }
+    private val currentTrackIdFlow = playbackController.playbackState
+        .map { it.currentTrack?.id }
         .distinctUntilChanged()
 
     private val homeLibraryDataFlow = combine(
-        statsFlow,
         recentAlbumsFlow,
         recentTracksFlow,
         playlistRepository.observePlaylists(),
         libraryRepository.scanProgress,
-    ) { stats, recentAlbums, recentTracks, playlists, scanState ->
+    ) { recentAlbums, recentTracks, playlists, scanState ->
         HomeLibraryData(
-            stats = stats,
             recentAlbums = recentAlbums,
             recentTracks = recentTracks,
             playlists = playlists,
@@ -150,41 +128,22 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    private val homePersonalDataFlow = combine(
-        listeningStatsFlow,
-        smartMixesFlow,
-        recentlyPlayedFlow,
-        scrobbleRepository.observePendingScrobbleCount(),
-    ) { listeningStats, smartMixes, recentlyPlayed, pendingCount ->
-        HomePersonalData(
-            listeningStats = listeningStats,
-            smartMixes = smartMixes,
-            recentlyPlayed = recentlyPlayed,
-            pendingScrobbleCount = pendingCount,
-        )
-    }
-
     val uiState: StateFlow<HomeUiState> = combine(
         homeLibraryDataFlow,
-        homePersonalDataFlow,
-        selectedStatsPeriodFlow,
-        playbackSummary,
-        offlineOnlyFlow,
-    ) { lib, personal, period, (currentTrack, isPlaying), offlineOnly ->
+        smartMixesFlow,
+        recentlyPlayedFlow,
+        currentTrackIdFlow,
+        sourceModeFlow,
+    ) { lib, smartMixes, recentlyPlayed, currentTrackId, mode ->
         HomeUiState(
-            stats = lib.stats,
-            selectedStatsPeriod = period,
-            listeningStats = personal.listeningStats,
-            smartMixes = personal.smartMixes,
-            recentlyPlayedTracks = personal.recentlyPlayed,
+            smartMixes = smartMixes,
+            recentlyPlayedTracks = recentlyPlayed,
             recentlyAddedAlbums = lib.recentAlbums,
             recentlyAddedTracks = lib.recentTracks,
             playlists = lib.playlists,
-            pendingScrobbleCount = personal.pendingScrobbleCount,
             scanState = lib.scanState,
-            currentTrack = currentTrack,
-            isPlaying = isPlaying,
-            offlineOnlyMode = offlineOnly,
+            currentTrackId = currentTrackId,
+            sourceMode = mode,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -193,17 +152,11 @@ class HomeViewModel @Inject constructor(
     )
 
     private data class MixRequest(
-        val offlineOnly: Boolean,
+        val sourceMode: LibrarySourceMode,
         val seed: Long,
         val playCount: Int,
         val trackCount: Int,
     )
-
-    fun selectStatsPeriod(period: StatsPeriod) {
-        if (period == StatsPeriod.WEEKLY || period == StatsPeriod.MONTHLY) {
-            selectedStatsPeriodFlow.value = period
-        }
-    }
 
     fun refreshMixes() {
         mixRefreshSeedFlow.value = mixRefreshSeedFlow.value + 1L
@@ -215,12 +168,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun setOfflineOnlyMode(enabled: Boolean) {
+    fun setSourceMode(mode: LibrarySourceMode) {
         viewModelScope.launch {
-            preferencesRepository.setOfflineOnlyMode(enabled)
-            if (!enabled) {
-                scrobbleRepository.scheduleSyncIfNeeded()
-            }
+            preferencesRepository.setLibrarySourceMode(mode)
         }
     }
 
@@ -240,10 +190,6 @@ class HomeViewModel @Inject constructor(
 
     fun addToQueue(track: Track) {
         playbackController.addToQueue(track)
-    }
-
-    fun togglePlayPause() {
-        playbackController.togglePlayPause()
     }
 
     fun toggleFavorite(trackId: Long) {

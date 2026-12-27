@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.simpleopen.music.audio.UsbDacStatus
 import com.simpleopen.music.audio.UsbLosslessOffloadHelper
+import com.simpleopen.music.data.cache.MetadataCacheManager
 import com.simpleopen.music.data.local.backup.BackupManifest
 import com.simpleopen.music.data.local.backup.BackupRestoreManager
 import com.simpleopen.music.data.local.backup.BackupRestoreResult
@@ -17,6 +18,8 @@ import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.ServerRepository
 import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.AudioFocusPolicy
+import com.simpleopen.music.domain.model.MetadataNetworkPolicy
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.ReplayGainMode
 import com.simpleopen.music.domain.model.ScanState
 import com.simpleopen.music.simpleopen.i18n.AppLanguage
@@ -42,6 +45,7 @@ class SettingsViewModel @Inject constructor(
     private val credentialVault: CredentialVault,
     private val backupRestoreManager: BackupRestoreManager,
     private val usbLosslessOffloadHelper: UsbLosslessOffloadHelper,
+    private val metadataCacheManager: MetadataCacheManager,
     serverRepository: ServerRepository,
 ) : ViewModel() {
 
@@ -76,6 +80,9 @@ class SettingsViewModel @Inject constructor(
     private val _isBackupBusy = MutableStateFlow(false)
     val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
 
+    private val _metadataCacheSizeBytes = MutableStateFlow(0L)
+    val metadataCacheSizeBytes: StateFlow<Long> = _metadataCacheSizeBytes.asStateFlow()
+
     init {
         viewModelScope.launch {
             _hasLastFmApiKey.value = withContext(Dispatchers.IO) {
@@ -83,6 +90,41 @@ class SettingsViewModel @Inject constructor(
             }
             val currentPrefs = preferencesRepository.getCurrentPreferences()
             refreshUsbStatus(currentPrefs.usbBitPerfectEnabled)
+            refreshMetadataCacheSize()
+        }
+    }
+
+    fun refreshMetadataCacheSize() {
+        viewModelScope.launch {
+            _metadataCacheSizeBytes.value = metadataCacheManager.getCacheSizeBytes()
+        }
+    }
+
+    fun setMetadataNetworkPolicy(policy: MetadataNetworkPolicy) {
+        viewModelScope.launch {
+            preferencesRepository.setMetadataNetworkPolicy(policy)
+        }
+    }
+
+    fun setMetadataRefreshInterval(interval: MetadataRefreshInterval) {
+        viewModelScope.launch {
+            preferencesRepository.setMetadataRefreshInterval(interval)
+        }
+    }
+
+    fun setMetadataCacheLimitMb(limitMb: Int) {
+        viewModelScope.launch {
+            preferencesRepository.setMetadataCacheLimitMb(limitMb)
+            metadataCacheManager.enforceLimitIfNeeded(limitMb)
+            _metadataCacheSizeBytes.value = metadataCacheManager.getCacheSizeBytes()
+        }
+    }
+
+    fun clearMetadataCache(onDone: () -> Unit) {
+        viewModelScope.launch {
+            metadataCacheManager.clearAllMetadataCache()
+            _metadataCacheSizeBytes.value = metadataCacheManager.getCacheSizeBytes()
+            onDone()
         }
     }
 
@@ -186,30 +228,35 @@ class SettingsViewModel @Inject constructor(
     fun setMinDurationSeconds(seconds: Int) {
         viewModelScope.launch {
             preferencesRepository.setMinDurationSeconds(seconds)
+            libraryRepository.triggerLocalScan()
         }
     }
 
     fun addWhitelistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.addWhitelistedFolder(folder)
+            libraryRepository.triggerLocalScan()
         }
     }
 
     fun removeWhitelistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.removeWhitelistedFolder(folder)
+            libraryRepository.triggerLocalScan()
         }
     }
 
     fun addBlacklistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.addBlacklistedFolder(folder)
+            libraryRepository.triggerLocalScan()
         }
     }
 
     fun removeBlacklistedFolder(folder: String) {
         viewModelScope.launch {
             preferencesRepository.removeBlacklistedFolder(folder)
+            libraryRepository.triggerLocalScan()
         }
     }
 

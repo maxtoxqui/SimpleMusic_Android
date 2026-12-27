@@ -9,6 +9,7 @@ import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
 import com.simpleopen.music.data.repository.SmartMixRepository
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.SmartMix
 import com.simpleopen.music.domain.model.Track
@@ -33,7 +34,7 @@ data class SmartMixDetailUiState(
     val isLoading: Boolean = true,
     val playlists: List<Playlist> = emptyList(),
     val currentTrackId: Long? = null,
-    val offlineOnlyMode: Boolean = false,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,19 +52,19 @@ class SmartMixDetailViewModel @Inject constructor(
     private val mixId: String = savedStateHandle.get<String>(Routes.ARG_MIX_ID).orEmpty()
     private val refreshSeed = MutableStateFlow(SmartMixRepository.defaultDailySeed())
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
     private val mixFlow = combine(
-        offlineOnlyFlow,
+        sourceModeFlow,
         refreshSeed,
-    ) { offlineOnly, seed -> offlineOnly to seed }
-        .flatMapLatest { (offlineOnly, seed) ->
+    ) { mode, seed -> mode to seed }
+        .flatMapLatest { (mode, seed) ->
             flow {
                 emit(true to null)
                 val loaded = try {
-                    smartMixRepository.generateMixById(mixId, offlineOnly = offlineOnly, seed = seed)
+                    smartMixRepository.generateMixById(mixId, sourceMode = mode, seed = seed)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {
@@ -73,7 +74,7 @@ class SmartMixDetailViewModel @Inject constructor(
             }
         }
 
-    private val liveTracksByIdFlow = libraryRepository.tracks(offlineOnly = false)
+    private val liveTracksByIdFlow = libraryRepository.tracks(sourceMode = LibrarySourceMode.BOTH)
         .map { tracks -> tracks.associateBy { it.id } }
 
     val uiState: StateFlow<SmartMixDetailUiState> = combine(
@@ -81,16 +82,17 @@ class SmartMixDetailViewModel @Inject constructor(
         liveTracksByIdFlow,
         playlistRepository.observePlaylists(),
         playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        offlineOnlyFlow,
-    ) { (isLoading, mix), liveTracksById, playlists, currentTrackId, offlineOnly ->
+        sourceModeFlow,
+    ) { (isLoading, mix), liveTracksById, playlists, currentTrackId, mode ->
         val syncedMix = mix?.let { current ->
             val updatedTracks = current.tracks.mapNotNull { track ->
                 val live = liveTracksById[track.id] ?: track
-                if (offlineOnly && live.localUri.isNullOrBlank() && live.localPath.isNullOrBlank()) {
-                    null
-                } else {
-                    live
+                val visible = when (mode) {
+                    LibrarySourceMode.BOTH -> true
+                    LibrarySourceMode.OFFLINE -> !live.localUri.isNullOrBlank() || !live.localPath.isNullOrBlank()
+                    LibrarySourceMode.ONLINE -> !live.subsonicSongId.isNullOrBlank()
                 }
+                if (visible) live else null
             }
             current.copy(tracks = updatedTracks)
         }
@@ -99,7 +101,7 @@ class SmartMixDetailViewModel @Inject constructor(
             isLoading = isLoading,
             playlists = playlists,
             currentTrackId = currentTrackId,
-            offlineOnlyMode = offlineOnly,
+            sourceMode = mode,
         )
     }.stateIn(
         scope = viewModelScope,

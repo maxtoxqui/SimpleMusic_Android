@@ -7,6 +7,7 @@ import com.simpleopen.music.data.local.prefs.PreferencesRepository
 import com.simpleopen.music.data.repository.DownloadRepository
 import com.simpleopen.music.data.repository.LibraryRepository
 import com.simpleopen.music.data.repository.PlaylistRepository
+import com.simpleopen.music.domain.model.LibrarySourceMode
 import com.simpleopen.music.domain.model.Playlist
 import com.simpleopen.music.domain.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,7 +26,7 @@ data class FavoritesUiState(
     val tracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val currentTrackId: Long? = null,
-    val offlineOnlyMode: Boolean = false,
+    val sourceMode: LibrarySourceMode = LibrarySourceMode.BOTH,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,25 +39,25 @@ class FavoritesViewModel @Inject constructor(
     private val playbackController: PlaybackController,
 ) : ViewModel() {
 
-    private val offlineOnlyFlow = preferencesRepository.preferences
-        .map { it.offlineOnlyMode }
+    private val sourceModeFlow = preferencesRepository.preferences
+        .map { it.librarySourceMode }
         .distinctUntilChanged()
 
-    private val favoritesFlow = offlineOnlyFlow.flatMapLatest { offlineOnly ->
-        libraryRepository.favoriteTracks(offlineOnly = offlineOnly)
+    private val favoritesFlow = sourceModeFlow.flatMapLatest { mode ->
+        libraryRepository.favoriteTracks(sourceMode = mode)
     }
 
     val uiState: StateFlow<FavoritesUiState> = combine(
         favoritesFlow,
         playlistRepository.observePlaylists(),
         playbackController.playbackState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        offlineOnlyFlow,
-    ) { tracks, playlists, currentTrackId, offlineOnly ->
+        sourceModeFlow,
+    ) { tracks, playlists, currentTrackId, mode ->
         FavoritesUiState(
             tracks = tracks,
             playlists = playlists,
             currentTrackId = currentTrackId,
-            offlineOnlyMode = offlineOnly,
+            sourceMode = mode,
         )
     }.stateIn(
         scope = viewModelScope,

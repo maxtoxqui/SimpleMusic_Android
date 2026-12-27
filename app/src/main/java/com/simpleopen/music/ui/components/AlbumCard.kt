@@ -25,35 +25,36 @@ fun AlbumCard(
     album: Album,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val displayTitle = album.title.ifBlank { stringResource(R.string.unknown_album) }
     val displayArtist = album.artistName.ifBlank { stringResource(R.string.unknown_artist) }
-    val yearSuffix = album.year?.takeIf { it > 0 }?.let { " · $it" }.orEmpty()
+    val yearSuffix = if (!compact) album.year?.takeIf { it > 0 }?.let { " · $it" }.orEmpty() else ""
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(if (compact) 6.dp else 10.dp)) {
             ArtworkImage(
                 artworkUri = album.artworkUri,
                 contentDescription = displayTitle,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (compact) 8.dp else 12.dp),
                 fallbackType = ArtworkFallbackType.ALBUM,
-                iconSize = 40.dp,
+                iconSize = if (compact) 28.dp else 40.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (compact) 6.dp else 10.dp))
             Text(
                 text = displayTitle,
-                style = MaterialTheme.typography.titleSmall,
+                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -61,7 +62,7 @@ fun AlbumCard(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = displayArtist + yearSuffix,
-                style = MaterialTheme.typography.bodySmall,
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
