@@ -6,6 +6,7 @@ on:
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -39,28 +40,81 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check signing secrets availability
+        id: signing_check
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
+        if: steps.signing_check.outputs.available == 'true'
         uses: actions/checkout@v4
 
-      - name: Download Debug APK artifact
+      - name: Set up JDK 21
+        if: steps.signing_check.outputs.available == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        if: steps.signing_check.outputs.available == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode release keystore and build signed release APK
+        id: build_release
+        if: steps.signing_check.outputs.available == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+          ./gradlew assembleRelease
+          APK_NAME="SimpleMusic-${GITHUB_REF_NAME}.apk"
+          cp "app/build/outputs/apk/release/app-release.apk" "$APK_NAME"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Download debug APK artifact (fallback when unsigned)
+        if: steps.signing_check.outputs.available != 'true'
         uses: actions/download-artifact@v4
         with:
           name: simple-music-debug-apk
           path: release-artifacts
 
-      - name: Publish Debug APK to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+      - name: Prepare fallback debug APK
+        id: build_fallback
+        if: steps.signing_check.outputs.available != 'true'
         run: |
           APK_NAME="SimpleMusic-${GITHUB_REF_NAME}-debug.apk"
-          cp release-artifacts/app-debug.apk "${APK_NAME}"
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${APK_NAME}" --clobber
+          cp "release-artifacts/app-debug.apk" "$APK_NAME"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_NAME: ${{ steps.build_release.outputs.apk_name || steps.build_fallback.outputs.apk_name }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "$APK_NAME" --repo "${GITHUB_REPOSITORY}" --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" "${APK_NAME}" \
+            gh release create "${GITHUB_REF_NAME}" "$APK_NAME" \
+              --repo "${GITHUB_REPOSITORY}" \
               --prerelease \
               --title "Simple Music ${GITHUB_REF_NAME}" \
               --generate-notes
           fi
-
