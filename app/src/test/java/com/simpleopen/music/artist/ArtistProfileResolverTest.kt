@@ -4,6 +4,7 @@ import com.simpleopen.music.data.local.db.dao.ArtistProfileCacheDao
 import com.simpleopen.music.data.local.db.dao.ServerDao
 import com.simpleopen.music.data.local.db.entity.ArtistProfileCacheEntity
 import com.simpleopen.music.data.local.prefs.PreferencesRepository
+import com.simpleopen.music.data.network.NetworkStateProvider
 import com.simpleopen.music.data.remote.metadata.LastFmApiClient
 import com.simpleopen.music.data.remote.metadata.LastFmArtistInfo
 import com.simpleopen.music.data.remote.metadata.ListenBrainzApiClient
@@ -18,6 +19,8 @@ import com.simpleopen.music.domain.model.AppPreferences
 import com.simpleopen.music.domain.model.Artist
 import com.simpleopen.music.domain.model.ArtistBioSource
 import com.simpleopen.music.domain.model.CommunityTopTrack
+import com.simpleopen.music.domain.model.MetadataNetworkPolicy
+import com.simpleopen.music.domain.model.MetadataRefreshInterval
 import com.simpleopen.music.domain.model.SimilarArtistInfo
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -38,6 +41,12 @@ class ArtistProfileResolverTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val sampleArtist = Artist(id = 1L, name = "Pink Floyd", albumCount = 2, trackCount = 10)
 
+    private fun alwaysAllowNetwork() = mockk<NetworkStateProvider> {
+        every { canFetchMetadata(any()) } returns true
+        every { isNetworkAvailable() } returns true
+        every { isUnmeteredOrWifi() } returns true
+    }
+
     private fun buildResolver(
         cacheDao: ArtistProfileCacheDao = mockk(relaxed = true),
         serverDao: ServerDao = mockk(relaxed = true),
@@ -48,6 +57,7 @@ class ArtistProfileResolverTest {
         lastFm: LastFmApiClient = mockk(relaxed = true),
         vault: CredentialVault = mockk(relaxed = true),
         prefs: PreferencesRepository = mockk(relaxed = true),
+        network: NetworkStateProvider = alwaysAllowNetwork(),
         clockMs: () -> Long = { 100_000L },
     ) = ArtistProfileResolver(
         artistProfileCacheDao = cacheDao,
@@ -59,6 +69,8 @@ class ArtistProfileResolverTest {
         lastFmApiClient = lastFm,
         credentialVault = vault,
         preferencesRepository = prefs,
+        networkStateProvider = network,
+        metadataCacheManager = null,
         json = json,
         ioDispatcher = testDispatcher,
         clockMs = clockMs,
@@ -98,18 +110,24 @@ class ArtistProfileResolverTest {
     }
 
     @Test
-    fun resolveProfile_offlineOnlyBlocksAllRemoteRequests() = runTest(testDispatcher) {
-        val cacheDao = mockk<ArtistProfileCacheDao>()
+    fun resolveProfile_networkPolicyNeverBlocksAllRemoteRequests() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
         val mb = mockk<MusicBrainzApiClient>(relaxed = true)
         val wiki = mockk<WikipediaApiClient>(relaxed = true)
         val lb = mockk<ListenBrainzApiClient>(relaxed = true)
         val lastFm = mockk<LastFmApiClient>(relaxed = true)
         val prefs = mockk<PreferencesRepository>()
+        val network = mockk<NetworkStateProvider> {
+            every { canFetchMetadata(MetadataNetworkPolicy.NEVER) } returns false
+            every { isNetworkAvailable() } returns true
+            every { isUnmeteredOrWifi() } returns true
+        }
 
         coEvery { cacheDao.getByArtistId(1L) } returns null
-        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(offlineOnlyMode = true)
+        coEvery { cacheDao.getByNormalizedArtistName("pink floyd") } returns null
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(metadataNetworkPolicy = MetadataNetworkPolicy.NEVER)
 
-        val result = buildResolver(cacheDao, mb = mb, wiki = wiki, lb = lb, lastFm = lastFm, prefs = prefs)
+        val result = buildResolver(cacheDao, mb = mb, wiki = wiki, lb = lb, lastFm = lastFm, prefs = prefs, network = network)
             .resolveProfile(sampleArtist, emptyList())
 
         assertTrue(result.offlineBlocked)
@@ -132,6 +150,7 @@ class ArtistProfileResolverTest {
         val savedSlot = slot<ArtistProfileCacheEntity>()
 
         coEvery { cacheDao.getByArtistId(1L) } returns null
+        coEvery { cacheDao.getByNormalizedArtistName(any()) } returns null
         coEvery { cacheDao.upsert(capture(savedSlot)) } returns Unit
         coEvery { serverDao.getActiveServers() } returns emptyList()
         coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
@@ -176,6 +195,7 @@ class ArtistProfileResolverTest {
         val serverDao = mockk<ServerDao>()
 
         coEvery { cacheDao.getByArtistId(1L) } returns null
+        coEvery { cacheDao.getByNormalizedArtistName(any()) } returns null
         coEvery { serverDao.getActiveServers() } returns emptyList()
         coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
         every { vault.getLastFmApiKey() } returns "user-api-key"
@@ -226,6 +246,7 @@ class ArtistProfileResolverTest {
         val server = serverEntity.toDomain()
 
         coEvery { cacheDao.getByArtistId(1L) } returns null
+        coEvery { cacheDao.getByNormalizedArtistName(any()) } returns null
         coEvery { serverDao.getActiveServers() } returns listOf(serverEntity)
         coEvery { serverDao.getById(7L) } returns serverEntity
         coEvery { prefs.getCurrentPreferences() } returns AppPreferences(languageTag = "en")
@@ -423,5 +444,145 @@ class ArtistProfileResolverTest {
         assertEquals(listOf("Time"), result.communityTracks.map { it.title })
         assertEquals(listOf("Camel"), result.similarArtists.map { it.name })
         coVerify(exactly = 0) { cacheDao.upsert(any()) }
+    }
+
+    @Test
+    fun resolveProfile_fallsBackToNormalizedArtistNameWhenArtistIdChanges() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val mb = mockk<MusicBrainzApiClient>(relaxed = true)
+        val prefs = mockk<PreferencesRepository>()
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences()
+        coEvery { cacheDao.getByArtistId(99L) } returns null
+        coEvery { cacheDao.getByNormalizedArtistName("pink floyd") } returns ArtistProfileCacheEntity(
+            artistId = 1L,
+            normalizedArtistName = "pink floyd",
+            musicBrainzId = "mbid-1",
+            biography = "Orphaned cached bio",
+            bioSource = ArtistBioSource.WIKIPEDIA.name,
+            bioUrl = "https://en.wikipedia.org/wiki/Pink_Floyd",
+            heroImageUrl = null,
+            countryOrArea = "UK",
+            activeYears = "1965–2014",
+            communityTracksJson = "[]",
+            similarArtistsJson = "[]",
+            fetchedAtEpochMs = 95_000L,
+        )
+
+        val result = buildResolver(cacheDao = cacheDao, mb = mb, prefs = prefs, clockMs = { 100_000L })
+            .resolveProfile(sampleArtist.copy(id = 99L), emptyList())
+
+        assertTrue(result.fromCache)
+        assertEquals("Orphaned cached bio", result.biography)
+        coVerify(exactly = 0) { mb.findArtist(any()) }
+    }
+
+    @Test
+    fun resolveProfile_wifiOnlyBlockedOnMeteredStillServesStaleCache() = runTest(testDispatcher) {
+        val cacheDao = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val mb = mockk<MusicBrainzApiClient>(relaxed = true)
+        val prefs = mockk<PreferencesRepository>()
+        val network = mockk<NetworkStateProvider> {
+            every { canFetchMetadata(MetadataNetworkPolicy.WIFI_ONLY) } returns false
+            every { isNetworkAvailable() } returns true
+            every { isUnmeteredOrWifi() } returns false
+        }
+        val stale = ArtistProfileCacheEntity(
+            artistId = 1L,
+            normalizedArtistName = "pink floyd",
+            musicBrainzId = "mbid-1",
+            biography = "Cached bio",
+            bioSource = ArtistBioSource.WIKIPEDIA.name,
+            bioUrl = null,
+            heroImageUrl = null,
+            countryOrArea = null,
+            activeYears = null,
+            communityTracksJson = "[]",
+            similarArtistsJson = "[]",
+            fetchedAtEpochMs = 1_000L,
+        )
+        coEvery { prefs.getCurrentPreferences() } returns AppPreferences(
+            metadataNetworkPolicy = MetadataNetworkPolicy.WIFI_ONLY,
+            metadataRefreshInterval = MetadataRefreshInterval.DAILY,
+        )
+        coEvery { cacheDao.getByArtistId(1L) } returns stale
+
+        val result = buildResolver(
+            cacheDao = cacheDao,
+            mb = mb,
+            prefs = prefs,
+            network = network,
+            clockMs = { 1_000L + 3L * 24L * 60L * 60L * 1000L },
+        ).resolveProfile(sampleArtist, emptyList())
+
+        assertTrue(result.fromCache)
+        assertTrue(result.offlineBlocked)
+        assertEquals("Cached bio", result.biography)
+        coVerify(exactly = 0) { mb.findArtist(any()) }
+    }
+
+    @Test
+    fun resolveProfile_respectsDailyAndManualRefreshIntervals() = runTest(testDispatcher) {
+        val dayMs = 24L * 60L * 60L * 1000L
+        val cached = ArtistProfileCacheEntity(
+            artistId = 1L,
+            normalizedArtistName = "pink floyd",
+            musicBrainzId = "mbid-1",
+            biography = "Existing bio",
+            bioSource = ArtistBioSource.WIKIPEDIA.name,
+            bioUrl = null,
+            heroImageUrl = null,
+            countryOrArea = null,
+            activeYears = null,
+            communityTracksJson = "[]",
+            similarArtistsJson = "[]",
+            fetchedAtEpochMs = 1_000L,
+        )
+
+        // MANUAL: never auto-refreshes even after 365 days
+        val cacheDaoManual = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val mbManual = mockk<MusicBrainzApiClient>(relaxed = true)
+        val prefsManual = mockk<PreferencesRepository>()
+        coEvery { cacheDaoManual.getByArtistId(1L) } returns cached
+        coEvery { prefsManual.getCurrentPreferences() } returns AppPreferences(
+            metadataRefreshInterval = MetadataRefreshInterval.MANUAL,
+        )
+        val manualResult = buildResolver(
+            cacheDao = cacheDaoManual,
+            mb = mbManual,
+            prefs = prefsManual,
+            clockMs = { 1_000L + 365L * dayMs },
+        ).resolveProfile(sampleArtist, emptyList())
+        assertTrue(manualResult.fromCache)
+        coVerify(exactly = 0) { mbManual.findArtist(any()) }
+
+        // DAILY: refreshes after 2 days
+        val cacheDaoDaily = mockk<ArtistProfileCacheDao>(relaxed = true)
+        val serverDaoDaily = mockk<ServerDao>()
+        val mbDaily = mockk<MusicBrainzApiClient>()
+        val wikiDaily = mockk<WikipediaApiClient>()
+        val vaultDaily = mockk<CredentialVault>()
+        val prefsDaily = mockk<PreferencesRepository>()
+        coEvery { cacheDaoDaily.getByArtistId(1L) } returns cached
+        coEvery { serverDaoDaily.getActiveServers() } returns emptyList()
+        every { vaultDaily.getLastFmApiKey() } returns null
+        coEvery { prefsDaily.getCurrentPreferences() } returns AppPreferences(
+            metadataRefreshInterval = MetadataRefreshInterval.DAILY,
+            languageTag = "en",
+        )
+        coEvery { mbDaily.findArtist("Pink Floyd") } returns Result.success(null)
+        coEvery { wikiDaily.fetchArtistBio("Pink Floyd", null, null, "en") } returns Result.success(
+            WikipediaBioResult("Updated daily bio", "https://en.wikipedia.org/wiki/Pink_Floyd", null),
+        )
+        val dailyResult = buildResolver(
+            cacheDao = cacheDaoDaily,
+            serverDao = serverDaoDaily,
+            mb = mbDaily,
+            wiki = wikiDaily,
+            vault = vaultDaily,
+            prefs = prefsDaily,
+            clockMs = { 1_000L + 2L * dayMs },
+        ).resolveProfile(sampleArtist, emptyList())
+        assertFalse(dailyResult.fromCache)
+        assertEquals("Updated daily bio", dailyResult.biography)
     }
 }
