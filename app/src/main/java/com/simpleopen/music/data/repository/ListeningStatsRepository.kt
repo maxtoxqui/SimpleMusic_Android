@@ -26,7 +26,7 @@ class ListeningStatsRepository @Inject constructor(
         val sinceMs = sinceEpochMsFor(period, System.currentTimeMillis())
         val mode = sourceMode.name
         return combine(
-            playEventDao.observeListeningTotals(sinceMs),
+            playEventDao.observeListeningTotals(sinceMs, mode),
             playEventDao.observeTopTracks(sinceMs, mode, topLimit),
             playEventDao.observeTopArtists(sinceMs, mode, topLimit),
             playEventDao.observeTopAlbums(sinceMs, mode, topLimit),

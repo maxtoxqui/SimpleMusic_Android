@@ -13,7 +13,9 @@ interface ArtistDao {
         """
         SELECT * FROM artists
         WHERE (:sourceMode = 'BOTH' OR EXISTS (
-            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND (
+            SELECT 1 FROM tracks
+            LEFT JOIN albums ON albums.id = tracks.albumId
+            WHERE (tracks.artistId = artists.id OR albums.artistId = artists.id) AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
                 OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
             )
@@ -27,7 +29,9 @@ interface ArtistDao {
         """
         SELECT * FROM artists
         WHERE (:sourceMode = 'BOTH' OR EXISTS (
-            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND (
+            SELECT 1 FROM tracks
+            LEFT JOIN albums ON albums.id = tracks.albumId
+            WHERE (tracks.artistId = artists.id OR albums.artistId = artists.id) AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
                 OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
             )
@@ -41,7 +45,9 @@ interface ArtistDao {
         """
         SELECT * FROM artists
         WHERE (:sourceMode = 'BOTH' OR EXISTS (
-            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND (
+            SELECT 1 FROM tracks
+            LEFT JOIN albums ON albums.id = tracks.albumId
+            WHERE (tracks.artistId = artists.id OR albums.artistId = artists.id) AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
                 OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
             )
@@ -118,7 +124,9 @@ interface ArtistDao {
         """
         SELECT * FROM artists
         WHERE (:sourceMode = 'BOTH' OR EXISTS (
-            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND (
+            SELECT 1 FROM tracks
+            LEFT JOIN albums ON albums.id = tracks.albumId
+            WHERE (tracks.artistId = artists.id OR albums.artistId = artists.id) AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
                 OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
             )
@@ -133,7 +141,9 @@ interface ArtistDao {
         """
         SELECT COUNT(*) FROM artists
         WHERE (:sourceMode = 'BOTH' OR EXISTS (
-            SELECT 1 FROM tracks WHERE tracks.artistId = artists.id AND (
+            SELECT 1 FROM tracks
+            LEFT JOIN albums ON albums.id = tracks.albumId
+            WHERE (tracks.artistId = artists.id OR albums.artistId = artists.id) AND (
                 (:sourceMode = 'OFFLINE' AND tracks.localUri IS NOT NULL)
                 OR (:sourceMode = 'ONLINE' AND tracks.subsonicSongId IS NOT NULL)
             )

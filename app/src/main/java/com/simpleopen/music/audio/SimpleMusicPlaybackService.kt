@@ -220,6 +220,9 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
                 !exoPlayer.isPlaying &&
                 exoPlayer.playbackState != Player.STATE_ENDED
             ) {
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
                 if (requestAudioFocus()) {
                     exoPlayer.play()
                 }
@@ -256,6 +259,19 @@ class SimpleMusicPlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying && !playTracker.hasActiveSession) {
+                val currentItem = exoPlayer.currentMediaItem
+                val trackId = TrackMediaItemMapper.extractTrackId(currentItem)
+                if (trackId != null) {
+                    val durationMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                    playTracker.onTrackChanged(
+                        trackId = trackId,
+                        durationMs = durationMs,
+                        isPlaying = true,
+                        forceNewSession = true,
+                    )
+                }
+            }
             val step = playTracker.onPlayingChanged(isPlaying)
             step.qualifiedPlay?.let(scrobbleRepository::onSessionQualified)
             step.durationUpdate?.let { scrobbleRepository.onSessionDurationUpdated(it) }
