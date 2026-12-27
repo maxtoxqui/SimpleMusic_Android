@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +61,7 @@ import com.simpleopen.music.domain.model.DownloadStatus
 import com.simpleopen.music.domain.model.Track
 import kotlin.math.abs
 
-private const val SWIPE_POSITIONAL_THRESHOLD = 0.50f
+private const val SWIPE_POSITIONAL_THRESHOLD = 0.45f
 private const val SWIPE_ARM_FRACTION = 0.45f
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,6 +113,8 @@ fun TrackRow(
     var rowWidthPx by remember { mutableIntStateOf(0) }
     val stateHolder = remember { object { var state: SwipeToDismissBoxState? = null } }
     val haptic = LocalHapticFeedback.current
+    val latestOnPlayNext by rememberUpdatedState(onPlayNext)
+    val latestOnAddToQueue by rememberUpdatedState(onAddToQueue)
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
@@ -120,8 +123,8 @@ fun TrackRow(
             val armedAtRelease = rowWidthPx > 0 && offsetPx >= rowWidthPx * SWIPE_ARM_FRACTION
             if (armedAtRelease) {
                 when (value) {
-                    SwipeToDismissBoxValue.StartToEnd -> onPlayNext()
-                    SwipeToDismissBoxValue.EndToStart -> onAddToQueue()
+                    SwipeToDismissBoxValue.StartToEnd -> latestOnPlayNext()
+                    SwipeToDismissBoxValue.EndToStart -> latestOnAddToQueue()
                     SwipeToDismissBoxValue.Settled -> Unit
                 }
             }

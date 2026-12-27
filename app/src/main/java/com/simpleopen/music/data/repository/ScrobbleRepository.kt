@@ -198,6 +198,9 @@ class ScrobbleRepository internal constructor(
                     pendingScrobbleDao.deleteById(item.id)
                     continue
                 }
+                if (!server.isActive) {
+                    continue
+                }
 
                 val result = try {
                     subsonicApiClient.scrobble(

@@ -23,6 +23,9 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -56,6 +59,7 @@ class DownloadWorker @AssistedInject constructor(
             null
         }
         return createForegroundInfo(
+            notificationId = notificationIdFor(trackId),
             trackTitle = title ?: applicationContext.getString(R.string.downloads_title),
             progressPercent = 0,
             indeterminate = true,
@@ -67,6 +71,7 @@ class DownloadWorker @AssistedInject constructor(
         if (trackId <= 0L) {
             return Result.failure()
         }
+        val notificationId = notificationIdFor(trackId)
 
         val track = trackDao.getById(trackId) ?: return Result.failure()
         if (!track.localUri.isNullOrBlank() && track.downloadStatus == DownloadStatus.DOWNLOADED) {
@@ -90,6 +95,7 @@ class DownloadWorker @AssistedInject constructor(
         runCatching {
             setForeground(
                 createForegroundInfo(
+                    notificationId = notificationId,
                     trackTitle = track.title,
                     progressPercent = 0,
                     indeterminate = true,
@@ -118,62 +124,73 @@ class DownloadWorker @AssistedInject constructor(
 
             val savedFile = withContext(Dispatchers.IO) {
                 val call = downloadClient.newCall(request)
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        val code = response.code
-                        if (code in 400..499 && code != 408 && code != 429) {
-                            throw IllegalStateException("Permanent HTTP $code downloading track $trackId")
+                val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+                    if (cause is CancellationException) {
+                        call.cancel()
+                    }
+                }
+                try {
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) {
+                            val code = response.code
+                            if (code in 400..499 && code != 408 && code != 429) {
+                                throw IllegalStateException("Permanent HTTP $code downloading track $trackId")
+                            }
+                            throw IOException("HTTP $code downloading track $trackId")
                         }
-                        throw IOException("HTTP $code downloading track $trackId")
-                    }
 
-                    val contentType = response.header("Content-Type")
-                    if (isErrorPayloadContentType(contentType)) {
-                        throw IllegalStateException("Server returned non-audio payload: $contentType")
-                    }
+                        val contentType = response.header("Content-Type")
+                        if (isErrorPayloadContentType(contentType)) {
+                            throw IllegalStateException("Server returned non-audio payload: $contentType")
+                        }
 
-                    val body = response.body
-                        ?: throw IOException("Empty response body for track $trackId")
-                    val contentLength = body.contentLength()
-                    val extension = DownloadStorageManager.inferExtension(
-                        contentDisposition = response.header("Content-Disposition"),
-                        contentType = contentType,
-                        trackCodec = track.codec,
-                    )
+                        val body = response.body
+                            ?: throw IOException("Empty response body for track $trackId")
+                        val contentLength = body.contentLength()
+                        val extension = DownloadStorageManager.inferExtension(
+                            contentDisposition = response.header("Content-Disposition"),
+                            contentType = contentType,
+                            trackCodec = track.codec,
+                        )
 
-                    val result = downloadStorageManager.writeDownloadedFile(
-                        inputStream = body.byteStream(),
-                        artist = track.albumArtist ?: track.artistName,
-                        album = track.albumTitle,
-                        trackNumber = track.trackNumber,
-                        title = track.title,
-                        extension = extension,
-                        mimeType = contentType,
-                        customFolderUri = prefs.customDownloadFolderUri,
-                        onBytesWritten = { bytesWritten ->
-                            if (isStopped) {
-                                call.cancel()
-                                throw CancellationException("Download cancelled for track $trackId")
-                            }
-                            if (contentLength > 0L) {
-                                val pct = ((bytesWritten * 100L) / contentLength)
-                                    .toInt()
-                                    .coerceIn(0, 100)
-                                if (pct - lastReportedPercent >= PROGRESS_STEP_PERCENT || pct == 100) {
-                                    lastReportedPercent = pct
-                                    setProgressAsync(workDataOf(KEY_PROGRESS_PERCENT to pct))
-                                    notifyProgress(track.title, pct, indeterminate = false)
+                        val result = downloadStorageManager.writeDownloadedFile(
+                            inputStream = body.byteStream(),
+                            artist = track.albumArtist ?: track.artistName,
+                            album = track.albumTitle,
+                            trackNumber = track.trackNumber,
+                            title = track.title,
+                            extension = extension,
+                            mimeType = contentType,
+                            customFolderUri = prefs.customDownloadFolderUri,
+                            onBytesWritten = { bytesWritten ->
+                                if (isStopped) {
+                                    call.cancel()
+                                    throw CancellationException("Download cancelled for track $trackId")
                                 }
-                            }
-                        },
-                    )
-                    result.getOrThrow()
+                                if (contentLength > 0L) {
+                                    val pct = ((bytesWritten * 100L) / contentLength)
+                                        .toInt()
+                                        .coerceIn(0, 100)
+                                    if (pct - lastReportedPercent >= PROGRESS_STEP_PERCENT || pct == 100) {
+                                        lastReportedPercent = pct
+                                        setProgressAsync(workDataOf(KEY_PROGRESS_PERCENT to pct))
+                                        notifyProgress(notificationId, track.title, pct, indeterminate = false)
+                                    }
+                                }
+                            },
+                        )
+                        result.getOrThrow()
+                    }
+                } finally {
+                    cancelHandle.dispose()
                 }
             }
 
             if (isStopped) {
-                downloadStorageManager.deleteDownloadedFile(savedFile.localUri)
-                trackDao.updateDownloadStatus(trackId, DownloadStatus.NONE)
+                withContext(NonCancellable) {
+                    runCatching { downloadStorageManager.deleteDownloadedFile(savedFile.localUri) }
+                    runCatching { trackDao.updateDownloadStatus(trackId, DownloadStatus.NONE) }
+                }
                 return Result.failure()
             }
 
@@ -185,7 +202,7 @@ class DownloadWorker @AssistedInject constructor(
             )
             Result.success()
         } catch (cancelled: CancellationException) {
-            if (isStopped) {
+            withContext(NonCancellable) {
                 runCatching {
                     val current = trackDao.getById(trackId)
                     if (current != null &&
@@ -259,6 +276,7 @@ class DownloadWorker @AssistedInject constructor(
         .build()
 
     private fun createForegroundInfo(
+        notificationId: Int,
         trackTitle: String,
         progressPercent: Int,
         indeterminate: Boolean,
@@ -267,31 +285,43 @@ class DownloadWorker @AssistedInject constructor(
         val notification = buildNotification(trackTitle, progressPercent, indeterminate)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(
-                DOWNLOAD_NOTIFICATION_ID,
+                notificationId,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } else {
-            ForegroundInfo(DOWNLOAD_NOTIFICATION_ID, notification)
+            ForegroundInfo(notificationId, notification)
         }
     }
 
-    private fun notifyProgress(trackTitle: String, progressPercent: Int, indeterminate: Boolean) {
+    private fun notifyProgress(
+        notificationId: Int,
+        trackTitle: String,
+        progressPercent: Int,
+        indeterminate: Boolean,
+    ) {
         runCatching {
             val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE)
                 as? NotificationManager ?: return
             manager.notify(
-                DOWNLOAD_NOTIFICATION_ID,
+                notificationId,
                 buildNotification(trackTitle, progressPercent, indeterminate),
             )
         }
+    }
+
+    private fun notificationIdFor(trackId: Long): Int {
+        if (trackId <= 0L) return DOWNLOAD_NOTIFICATION_ID_BASE
+        val offset = ((trackId % NOTIFICATION_ID_SPAN) + NOTIFICATION_ID_SPAN) % NOTIFICATION_ID_SPAN
+        return DOWNLOAD_NOTIFICATION_ID_BASE + offset.toInt()
     }
 
     companion object {
         const val KEY_TRACK_ID = "track_id"
         const val KEY_PROGRESS_PERCENT = "progress_percent"
         const val CHANNEL_ID = "simple_music_downloads"
-        private const val DOWNLOAD_NOTIFICATION_ID = 2001
+        private const val DOWNLOAD_NOTIFICATION_ID_BASE = 2001
+        private const val NOTIFICATION_ID_SPAN = 10_000L
         private const val DOWNLOAD_READ_TIMEOUT_MINUTES = 5L
         private const val PROGRESS_STEP_PERCENT = 5
         private const val MAX_RETRY_ATTEMPTS = 3

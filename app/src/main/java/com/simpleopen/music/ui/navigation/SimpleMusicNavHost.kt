@@ -143,6 +143,18 @@ fun SimpleMusicAppRoot(
         }
     }
 
+    val navigateToNowPlaying: () -> Unit = remember(navController) {
+        {
+            navController.navigate(Routes.NOW_PLAYING) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
+        }
+    }
+
     val isUtilityRoute = currentRoute in setOf(
         Routes.SETTINGS,
         Routes.SERVERS,
@@ -156,7 +168,16 @@ fun SimpleMusicAppRoot(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = if (!showBottomNavBar && !showMiniPlayer) {
+                    Modifier.navigationBarsPadding()
+                } else {
+                    Modifier
+                },
+            )
+        },
         bottomBar = {
             Column {
                 AnimatedVisibility(
@@ -167,7 +188,7 @@ fun SimpleMusicAppRoot(
                     val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
                     MiniPlayer(
                         playbackState = playbackState,
-                        onOpenNowPlaying = { navigateToTopLevel(Routes.NOW_PLAYING) },
+                        onOpenNowPlaying = navigateToNowPlaying,
                         onTogglePlayPause = playerViewModel::togglePlayPause,
                         onSkipNext = playerViewModel::skipNext,
                         modifier = if (!showBottomNavBar) {

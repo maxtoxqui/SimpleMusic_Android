@@ -116,7 +116,9 @@ class AudioTagEditor @Inject constructor(
             return@withContext TagWriteOutcome.Error("No tracks selected")
         }
 
-        val allEntities = trackDao.getByIds(uniqueIds)
+        val allEntities = uniqueIds.chunked(450).flatMap { chunk ->
+            trackDao.getByIds(chunk)
+        }
         val localTracks = allEntities.filter {
             !it.localUri.isNullOrBlank() || !it.localPath.isNullOrBlank()
         }
