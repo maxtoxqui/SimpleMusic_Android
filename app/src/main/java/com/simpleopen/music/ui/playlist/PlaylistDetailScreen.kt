@@ -75,6 +75,7 @@ import com.simpleopen.music.domain.model.Track
 import com.simpleopen.music.ui.components.ArtworkFallbackType
 import com.simpleopen.music.ui.components.ArtworkImage
 import com.simpleopen.music.ui.components.AudioQualityBadge
+import com.simpleopen.music.ui.components.TrackSourceIcon
 import com.simpleopen.music.ui.components.formatDuration
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -602,27 +603,7 @@ private fun PlaylistTrackRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 AudioQualityBadge(audioQuality = track.audioQuality, compact = true)
-                when (track.downloadStatus) {
-                    DownloadStatus.DOWNLOADED -> {
-                        Icon(
-                            imageVector = Icons.Rounded.DownloadDone,
-                            contentDescription = stringResource(R.string.download_status_downloaded),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-
-                    DownloadStatus.DOWNLOADING,
-                    DownloadStatus.QUEUED -> {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.8.dp,
-                        )
-                    }
-
-                    DownloadStatus.NONE,
-                    DownloadStatus.FAILED -> Unit
-                }
+                TrackSourceIcon(track = track)
             }
         }
         IconButton(

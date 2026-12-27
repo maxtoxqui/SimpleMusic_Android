@@ -88,8 +88,21 @@ class LocalLibraryScanner @Inject constructor(
                 }
 
                 val (finalTracks, albums, artists) = buildRelationalEntities(scannedTracks)
+                val scannedLocalUris = finalTracks.mapNotNull { it.localUri }.toSet()
 
                 database.withTransaction {
+                    val staleMergedIds = trackDao.getAllTracks()
+                        .filter { track ->
+                            track.subsonicSongId != null &&
+                                track.localUri != null &&
+                                track.downloadStatus != DownloadStatus.DOWNLOADED &&
+                                track.localUri !in scannedLocalUris
+                        }
+                        .map { it.id }
+                    if (staleMergedIds.isNotEmpty()) {
+                        trackDao.clearLocalFileForTracks(staleMergedIds)
+                    }
+
                     trackDao.deleteAllLocalTracks()
                     if (finalTracks.isNotEmpty()) {
                         trackDao.upsertAll(finalTracks)
@@ -309,9 +322,14 @@ class LocalLibraryScanner @Inject constructor(
             runCatching {
                 val treeUri = Uri.parse(folderUriString)
                 val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val rootPath = ScannerFilter.resolveCanonicalPath(folderUriString).trimEnd('/')
+                if (ScannerFilter.isBlacklisted(rootPath, prefs.blacklistedFolders)) {
+                    return@runCatching
+                }
                 traverseSafDirectory(
                     treeUri = treeUri,
                     parentDocId = rootDocId,
+                    currentDirPath = rootPath,
                     prefs = prefs,
                     out = results,
                 )
@@ -323,6 +341,7 @@ class LocalLibraryScanner @Inject constructor(
     private fun traverseSafDirectory(
         treeUri: Uri,
         parentDocId: String,
+        currentDirPath: String,
         prefs: AppPreferences,
         out: MutableList<AudioCandidate>,
         depth: Int = 0,
@@ -349,11 +368,23 @@ class LocalLibraryScanner @Inject constructor(
                 val mime = if (colMime >= 0) cursor.getString(colMime) else null
                 val modified = if (colModified >= 0) cursor.getLong(colModified) else 0L
 
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                val resolvedDocPath = ScannerFilter.resolveCanonicalPath(docUri.toString()).trimEnd('/')
+                val childPath = when {
+                    resolvedDocPath.startsWith("/storage/", ignoreCase = true) -> resolvedDocPath
+                    currentDirPath.isNotEmpty() && !name.isNullOrBlank() -> "$currentDirPath/$name"
+                    else -> resolvedDocPath
+                }
+
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    traverseSafDirectory(treeUri, docId, prefs, out, depth + 1)
+                    if (ScannerFilter.isBlacklisted(childPath, prefs.blacklistedFolders)) {
+                        continue
+                    }
+                    traverseSafDirectory(treeUri, docId, childPath, prefs, out, depth + 1)
                 } else if (isSupportedAudioFile(name, mime)) {
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                    val syntheticPath = ScannerFilter.normalizePath(docUri.toString())
+                    if (ScannerFilter.isBlacklisted(childPath, prefs.blacklistedFolders)) {
+                        continue
+                    }
                     val stableId = stablePositiveId("saf:${docUri}")
                     out += AudioCandidate(
                         id = stableId,
@@ -372,12 +403,13 @@ class LocalLibraryScanner @Inject constructor(
                         mimeType = mime,
                         bitrateKbps = null,
                         localUri = docUri.toString(),
-                        localPath = syntheticPath,
+                        localPath = childPath,
                         displayName = name,
                         dateAddedEpochMs = modified,
                         artworkUri = null,
                         needsPostDurationFilter = true,
                         prefsForPostFilter = prefs,
+                        fromWhitelistedSafTree = true,
                     )
                 }
             }
@@ -530,7 +562,11 @@ class LocalLibraryScanner @Inject constructor(
                     path = candidate.localPath,
                     durationMs = durationMs,
                     minDurationSeconds = candidate.prefsForPostFilter.minDurationSeconds,
-                    whitelistedFolders = candidate.prefsForPostFilter.whitelistedFolders,
+                    whitelistedFolders = if (candidate.fromWhitelistedSafTree) {
+                        emptySet()
+                    } else {
+                        candidate.prefsForPostFilter.whitelistedFolders
+                    },
                     blacklistedFolders = candidate.prefsForPostFilter.blacklistedFolders,
                 )
             ) {
@@ -708,6 +744,7 @@ class LocalLibraryScanner @Inject constructor(
         val artworkUri: String?,
         val needsPostDurationFilter: Boolean = false,
         val prefsForPostFilter: AppPreferences? = null,
+        val fromWhitelistedSafTree: Boolean = false,
     )
 
     companion object {
